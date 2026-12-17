@@ -94,13 +94,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onRestartOffline,
   onReturnOnlineLobby,
 }) => {
-  const [game, setGame] = useState<GameState | null>(() =>
-    mode === 'offline' ? initialOfflineGame : room?.game ?? null
-  );
+  const initialGame = mode === 'offline' ? initialOfflineGame : room?.game ?? null;
+  const [game, setGame] = useState<GameState | null>(initialGame);
   const [rollingSeat, setRollingSeat] = useState<SeatIndex | null>(null);
   const [rollHold, setRollHold] = useState(false);
   const [rolledCallout, setRolledCallout] = useState<RollVisualState | null>(null);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [pendingAction, setPendingAction] = useState<'roll' | 'move' | null>(null);
   const [hopOverride, setHopOverride] = useState<HopOverride | null>(null);
   const [cutBurst, setCutBurst] = useState<CutBurstEffect | null>(null);
   const [activeEmojis, setActiveEmojis] = useState<Record<string, { id: string; emoji: EmojiId }>>({});
@@ -110,6 +110,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const offlineBusyRef = useRef(false);
   const animChainRef = useRef<Promise<void>>(Promise.resolve());
   const calloutTimerRef = useRef<number | null>(null);
+  const pendingTimerRef = useRef<number | null>(null);
+  const autoMoveTimerRef = useRef<number | null>(null);
+  const onlineAutoMoveRef = useRef<number>(-1);
+  const localTurnSeqRef = useRef<number>(initialGame?.turnSeq ?? -1);
+
+  const commitGameState = useCallback((next: GameState) => {
+    localTurnSeqRef.current = next.turnSeq;
+    setGame(next);
+  }, []);
+
+  const clearPendingAction = useCallback(() => {
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    if (mountedRef.current) {
+      setPendingAction(null);
+    }
+  }, []);
+
+  const startPendingAction = useCallback((kind: 'roll' | 'move') => {
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+    }
+    setPendingAction(kind);
+    pendingTimerRef.current = window.setTimeout(() => {
+      pendingTimerRef.current = null;
+      if (mountedRef.current) {
+        setPendingAction(null);
+      }
+    }, 4000);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -117,6 +149,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       mountedRef.current = false;
       if (calloutTimerRef.current !== null) {
         window.clearTimeout(calloutTimerRef.current);
+      }
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+      if (autoMoveTimerRef.current !== null) {
+        window.clearTimeout(autoMoveTimerRef.current);
       }
     };
   }, []);
@@ -136,9 +174,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   // Keep offline initial reset synced
   useEffect(() => {
     if (mode === 'offline' && initialOfflineGame) {
-      setGame(structuredClone(initialOfflineGame));
+      const cloned = structuredClone(initialOfflineGame);
+      localTurnSeqRef.current = cloned.turnSeq;
+      setGame(cloned);
       setIsAnimating(false);
       setRollHold(false);
+      setPendingAction(null);
       setRolledCallout(null);
       setHopOverride(null);
       setRollingSeat(null);
@@ -146,12 +187,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [initialOfflineGame, mode]);
 
-  // Sync online game state on reconnect / room updates when not mid-animation
+  // Sync online game state forward on reconnect / missed turn updates without ever reverting to stale state
   useEffect(() => {
-    if (mode === 'online' && room?.game && !isAnimating && !rollHold && rollingSeat === null) {
-      setGame(room.game);
+    if (mode !== 'online' || !room?.game) return;
+    if (isAnimating || rollHold || rollingSeat !== null) return;
+    const incoming = room.game;
+    if (localTurnSeqRef.current === -1 || incoming.turnSeq > localTurnSeqRef.current) {
+      commitGameState(incoming);
     }
-  }, [isAnimating, mode, rollHold, rollingSeat, room?.game]);
+  }, [commitGameState, isAnimating, mode, rollHold, rollingSeat, room?.game]);
 
   const showToast = useCallback((msg: string) => {
     setToastText(msg);
@@ -189,57 +233,62 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       options: { isOfflineHuman: boolean; attackerId: string | null }
     ) => {
       setIsAnimating(true);
+      try {
+        for (let i = 0; i < result.hopProgresses.length; i++) {
+          if (!mountedRef.current) return;
+          const stepProg = result.hopProgresses[i];
+          setHopOverride({
+            playerId: moverPlayer.id,
+            tokenId: result.tokenId,
+            progress: stepProg,
+          });
+          soundEngine.playTokenPop(i);
+          await wait(140);
+        }
 
-      for (let i = 0; i < result.hopProgresses.length; i++) {
         if (!mountedRef.current) return;
-        const stepProg = result.hopProgresses[i];
-        setHopOverride({
-          playerId: moverPlayer.id,
-          tokenId: result.tokenId,
-          progress: stepProg,
-        });
-        soundEngine.playTokenPop(i);
+        setHopOverride(null);
+        commitGameState(finalState);
+
+        if (result.captured.length > 0) {
+          const destCoord = getTokenBoardCoord(moverPlayer.seat, result.tokenId, result.toProgress);
+          setCutBurst({
+            id: `${Date.now()}`,
+            r: destCoord.r,
+            c: destCoord.c,
+            color: moverPlayer.color,
+          });
+          soundEngine.playCutSound({
+            attackerId: options.attackerId,
+            isOfflineHuman: options.isOfflineHuman,
+          });
+          showToast(`${moverPlayer.username} KATA! +1 Bonus Roll!`);
+          window.setTimeout(() => {
+            if (mountedRef.current) setCutBurst(null);
+          }, 700);
+        } else if (result.reachedHome) {
+          soundEngine.playSafeChime();
+          showToast(`${moverPlayer.username} entered Home! 👑`);
+        } else if (result.landedSafe) {
+          soundEngine.playSafeChime();
+        }
+
+        if (result.gameOver) {
+          soundEngine.playWinFanfare();
+        }
+
         await wait(140);
+      } finally {
+        if (mountedRef.current) {
+          setHopOverride(null);
+          setIsAnimating(false);
+        }
       }
-
-      if (!mountedRef.current) return;
-      setHopOverride(null);
-      setGame(finalState);
-
-      if (result.captured.length > 0) {
-        const destCoord = getTokenBoardCoord(moverPlayer.seat, result.tokenId, result.toProgress);
-        setCutBurst({
-          id: `${Date.now()}`,
-          r: destCoord.r,
-          c: destCoord.c,
-          color: moverPlayer.color,
-        });
-        soundEngine.playCutSound({
-          attackerId: options.attackerId,
-          isOfflineHuman: options.isOfflineHuman,
-        });
-        showToast(`${moverPlayer.username} KATA! +1 Bonus Roll!`);
-        window.setTimeout(() => {
-          if (mountedRef.current) setCutBurst(null);
-        }, 700);
-      } else if (result.reachedHome) {
-        soundEngine.playSafeChime();
-        showToast(`${moverPlayer.username} entered Home! 👑`);
-      } else if (result.landedSafe) {
-        soundEngine.playSafeChime();
-      }
-
-      if (result.gameOver) {
-        soundEngine.playWinFanfare();
-      }
-
-      await wait(140);
-      if (mountedRef.current) setIsAnimating(false);
     },
-    [showToast]
+    [commitGameState, showToast]
   );
 
-  // Online Socket listeners for rolls & moves (sequentialized so opponent dice roll & pause always play cleanly)
+  // Online Socket listeners for rolls & moves (sequentialized so dice roll & hops never lock or clobber)
   useEffect(() => {
     if (mode !== 'online' || !socket) return;
 
@@ -249,55 +298,62 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }: {
       result: RollResult;
       game: GameState;
+      validTokenIds?: number[];
     }) => {
-      animChainRef.current = animChainRef.current.then(async () => {
-        if (!mountedRef.current) return;
-        const roller = nextGame.players.find((p) => p.id === result.playerId);
-        const rollerSeat = roller?.seat ?? null;
-        setRollHold(true);
-        setRollingSeat(rollerSeat);
-        soundEngine.playDiceRoll();
-        await wait(540);
-        if (!mountedRef.current) return;
-        setRollingSeat(null);
+      clearPendingAction();
+      animChainRef.current = animChainRef.current
+        .catch(() => {})
+        .then(async () => {
+          if (!mountedRef.current) return;
+          const roller = nextGame.players.find((p) => p.id === result.playerId);
+          const rollerSeat = roller?.seat ?? null;
+          setRollHold(true);
+          setRollingSeat(rollerSeat);
+          try {
+            soundEngine.playDiceRoll();
+            await wait(540);
+            if (!mountedRef.current) return;
+            setRollingSeat(null);
 
-        if (roller) {
-          showRollCallout(
-            {
-              seat: roller.seat,
-              playerId: roller.id,
-              username: roller.username,
-              value: result.dice,
-              isSix: result.dice === 6,
-              key: Date.now(),
-            },
-            result.autoPassed || result.forfeitedThreeSixes ? 1200 : 1500
-          );
-        }
+            if (roller) {
+              showRollCallout(
+                {
+                  seat: roller.seat,
+                  playerId: roller.id,
+                  username: roller.username,
+                  value: result.dice,
+                  isSix: result.dice === 6,
+                  key: Date.now(),
+                },
+                result.autoPassed || result.forfeitedThreeSixes ? 1250 : 1500
+              );
+            }
 
-        if (result.forfeitedThreeSixes) {
-          showToast(`${roller?.username ?? 'Player'} rolled three 6s! Turn forfeited!`);
-          // Show landed 6 on roller's pod briefly before switching turn
-          await wait(700);
-        } else if (result.autoPassed) {
-          showToast(`${roller?.username ?? 'Player'} rolled a ${result.dice} — no moves!`);
-          // Keep landed die visible on roller's pod briefly before switching turn
-          await wait(620);
-        } else {
-          setGame(nextGame);
-          if (roller && roller.id !== selfPlayerId) {
-            showToast(`${roller.username} rolled a ${result.dice}!`);
-            // Pause briefly so human players clearly see what opponent rolled before token hops
-            await wait(440);
+            if (result.forfeitedThreeSixes) {
+              showToast(`${roller?.username ?? 'Player'} rolled three 6s! Turn forfeited!`);
+              await wait(900);
+            } else if (result.autoPassed) {
+              showToast(`${roller?.username ?? 'Player'} rolled a ${result.dice} — no moves!`);
+              await wait(900);
+            } else {
+              commitGameState(nextGame);
+              if (roller && roller.id !== selfPlayerId) {
+                showToast(`${roller.username} rolled a ${result.dice}!`);
+                // Pause briefly so human players clearly see what opponent rolled before token hops
+                await wait(440);
+              }
+              return;
+            }
+
+            if (!mountedRef.current) return;
+            commitGameState(nextGame);
+          } finally {
+            if (mountedRef.current) {
+              setRollingSeat(null);
+              setRollHold(false);
+            }
           }
-          if (mountedRef.current) setRollHold(false);
-          return;
-        }
-
-        if (!mountedRef.current) return;
-        setGame(nextGame);
-        setRollHold(false);
-      });
+        });
     };
 
     const onMoved = ({
@@ -309,27 +365,41 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       game: GameState;
       cutSoundOwnerId: string | null;
     }) => {
-      animChainRef.current = animChainRef.current.then(async () => {
-        if (!mountedRef.current) return;
-        const mover = nextGame.players.find((p) => p.id === result.playerId);
-        if (!mover) {
-          setGame(nextGame);
-          return;
-        }
-        await animateMoveSequence(result, mover, nextGame, {
-          isOfflineHuman: false,
-          attackerId: cutSoundOwnerId,
+      clearPendingAction();
+      animChainRef.current = animChainRef.current
+        .catch(() => {})
+        .then(async () => {
+          if (!mountedRef.current) return;
+          const mover = nextGame.players.find((p) => p.id === result.playerId);
+          if (!mover) {
+            commitGameState(nextGame);
+            return;
+          }
+          await animateMoveSequence(result, mover, nextGame, {
+            isOfflineHuman: false,
+            attackerId: cutSoundOwnerId,
+          });
         });
-      });
+    };
+
+    const onDisconnect = () => {
+      clearPendingAction();
+      if (mountedRef.current) {
+        setRollingSeat(null);
+        setRollHold(false);
+        setIsAnimating(false);
+      }
     };
 
     socket.on('game:rolled', onRolled);
     socket.on('game:moved', onMoved);
+    socket.on('disconnect', onDisconnect);
     return () => {
       socket.off('game:rolled', onRolled);
       socket.off('game:moved', onMoved);
+      socket.off('disconnect', onDisconnect);
     };
-  }, [animateMoveSequence, mode, selfPlayerId, showRollCallout, showToast, socket]);
+  }, [animateMoveSequence, clearPendingAction, commitGameState, mode, selfPlayerId, showRollCallout, showToast, socket]);
 
   // Offline Move Handler (shared by human tap, auto-single-move, and bots)
   const executeOfflineMove = useCallback(
@@ -429,27 +499,86 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     [executeOfflineMove, showRollCallout, showToast]
   );
 
+  const emitOnlineMove = useCallback(
+    (tokenId: number, seatIndex: SeatIndex, turnSeq: number) => {
+      if (!socket) return;
+      startPendingAction('move');
+      socket.emit(
+        'game:move',
+        {
+          roomCode: room?.code,
+          playerId: selfPlayerId,
+          seatIndex,
+          tokenId,
+        },
+        (res?: { ok: boolean; error?: string }) => {
+          if (!mountedRef.current) return;
+          clearPendingAction();
+          if (res && !res.ok) {
+            if (onlineAutoMoveRef.current === turnSeq) {
+              onlineAutoMoveRef.current = -1;
+            }
+            showToast(res.error || 'Could not move token');
+          }
+        }
+      );
+    },
+    [clearPendingAction, room?.code, selfPlayerId, showToast, socket, startPendingAction]
+  );
+
   // Online auto-move convenience when local player has only 1 distinct progress option
-  const onlineAutoMoveRef = useRef<number>(-1);
   useEffect(() => {
-    if (mode !== 'online' || !game || !socket || isAnimating || rollHold) return;
+    if (autoMoveTimerRef.current !== null) {
+      window.clearTimeout(autoMoveTimerRef.current);
+      autoMoveTimerRef.current = null;
+    }
+    if (
+      mode !== 'online' ||
+      !game ||
+      !socket ||
+      isAnimating ||
+      rollHold ||
+      rollingSeat !== null ||
+      pendingAction !== null
+    ) {
+      return;
+    }
     if (game.phase !== 'WAIT_MOVE') return;
     const current = game.players.find((p) => p.seat === game.currentTurnSeat);
     if (!current || current.id !== selfPlayerId) return;
     if (onlineAutoMoveRef.current === game.turnSeq) return;
+    if (game.legalTokenIds.length === 0) return;
 
     const uniqueProgs = new Set(
       game.legalTokenIds.map((tid) => current.tokens.find((t) => t.id === tid)?.progress)
     );
-    if (uniqueProgs.size === 1 && game.legalTokenIds.length > 0) {
-      onlineAutoMoveRef.current = game.turnSeq;
+    if (uniqueProgs.size === 1) {
       const tid = game.legalTokenIds[0];
-      const timer = window.setTimeout(() => {
-        socket.emit('game:move', { tokenId: tid });
+      const seq = game.turnSeq;
+      autoMoveTimerRef.current = window.setTimeout(() => {
+        autoMoveTimerRef.current = null;
+        if (!mountedRef.current) return;
+        onlineAutoMoveRef.current = seq;
+        emitOnlineMove(tid, current.seat, seq);
       }, 320);
-      return () => window.clearTimeout(timer);
+      return () => {
+        if (autoMoveTimerRef.current !== null) {
+          window.clearTimeout(autoMoveTimerRef.current);
+          autoMoveTimerRef.current = null;
+        }
+      };
     }
-  }, [game, isAnimating, mode, rollHold, selfPlayerId, socket]);
+  }, [
+    emitOnlineMove,
+    game,
+    isAnimating,
+    mode,
+    pendingAction,
+    rollHold,
+    rollingSeat,
+    selfPlayerId,
+    socket,
+  ]);
 
   // Bot AI Turn Driver (Offline Mode)
   useEffect(() => {
@@ -486,7 +615,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const currentPlayer = game.players.find((p) => p.seat === game.currentTurnSeat);
 
   const canHumanInteractSeat: SeatIndex | null = (() => {
-    if (isAnimating || rollHold || rollingSeat !== null || game.phase === 'GAME_OVER' || !currentPlayer) {
+    if (
+      isAnimating ||
+      rollHold ||
+      rollingSeat !== null ||
+      pendingAction !== null ||
+      game.phase === 'GAME_OVER' ||
+      !currentPlayer
+    ) {
       return null;
     }
     if (mode === 'offline') {
@@ -499,17 +635,37 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     if (canHumanInteractSeat === null || game.phase !== 'WAIT_ROLL' || !currentPlayer) return;
     if (mode === 'offline') {
       void executeOfflineRoll(game, currentPlayer.id);
-    } else {
-      socket?.emit('game:roll');
+    } else if (socket) {
+      startPendingAction('roll');
+      socket.emit(
+        'game:roll',
+        {
+          roomCode: room?.code,
+          playerId: selfPlayerId,
+          seatIndex: currentPlayer.seat,
+        },
+        (res?: { ok: boolean; error?: string }) => {
+          if (!mountedRef.current) return;
+          clearPendingAction();
+          if (res && !res.ok) {
+            showToast(res.error || 'Could not roll dice');
+          }
+        }
+      );
     }
   };
 
   const handleSelectToken = (tokenId: number) => {
-    if (canHumanInteractSeat === null || game.phase !== 'WAIT_MOVE') return;
-    if (mode === 'offline' && currentPlayer) {
+    if (canHumanInteractSeat === null || game.phase !== 'WAIT_MOVE' || !currentPlayer) return;
+    if (mode === 'offline') {
       void executeOfflineMove(game, currentPlayer.id, tokenId);
     } else {
-      socket?.emit('game:move', { tokenId });
+      if (autoMoveTimerRef.current !== null) {
+        window.clearTimeout(autoMoveTimerRef.current);
+        autoMoveTimerRef.current = null;
+      }
+      onlineAutoMoveRef.current = game.turnSeq;
+      emitOnlineMove(tokenId, currentPlayer.seat, game.turnSeq);
     }
   };
 
@@ -662,7 +818,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="px-3 py-1.5 rounded-xl royal-panel text-xs font-bold text-amber-100 truncate max-w-[160px] sm:max-w-xs">
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl royal-panel text-xs font-bold text-amber-100 truncate max-w-[115px] sm:max-w-xs">
             {mode === 'online' ? `${room?.name} (${room?.code})` : 'Pass & Play / AI'}
           </div>
         </div>
@@ -686,15 +842,27 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             <>
               <button
                 type="button"
-                onClick={() => void voice.toggleMute()}
-                title={voice.isMuted ? 'Unmute Mic' : 'Mute Mic'}
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center ${
-                  voice.isMuted
-                    ? 'bg-rose-500/25 border-rose-400/60 text-rose-200'
-                    : 'bg-emerald-500/25 border-emerald-300 text-emerald-100'
+                onClick={() => {
+                  void voice.toggleMute();
+                  if (voice.micError) showToast(voice.micError);
+                }}
+                title={
+                  voice.micError
+                    ? `Mic Error: ${voice.micError}`
+                    : `${voice.statusLabel}${voice.isRelayMode ? ' (Relay)' : ''}`
+                }
+                className={`h-9 px-2 sm:px-2.5 rounded-xl border flex items-center gap-1 text-[10px] sm:text-[11px] font-bold shrink-0 ${
+                  voice.status === 'mic-denied'
+                    ? 'bg-amber-500/25 border-amber-400/70 text-amber-100'
+                    : voice.status === 'connecting'
+                      ? 'bg-sky-500/25 border-sky-300/70 text-sky-100 animate-pulse'
+                      : voice.status === 'connected'
+                        ? 'bg-emerald-500/25 border-emerald-300 text-emerald-100'
+                        : 'bg-rose-500/25 border-rose-400/60 text-rose-100'
                 }`}
               >
-                {voice.isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                {voice.isMuted ? <MicOff className="w-3.5 h-3.5 shrink-0" /> : <Mic className="w-3.5 h-3.5 shrink-0" />}
+                <span className="whitespace-nowrap">{voice.statusLabel}</span>
               </button>
               <button
                 type="button"

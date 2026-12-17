@@ -440,7 +440,9 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 height: '6.2%',
                 transform: 'translate(-50%, -50%)',
               }}
-              className="absolute pointer-events-auto flex items-center justify-center"
+              className={`absolute flex items-center justify-center ${
+                item.isLegal ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
             >
               <motion.div
                 initial={false}

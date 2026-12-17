@@ -102,12 +102,75 @@ async function main() {
     const chatMsg = await chatPromise;
     assert.equal(chatMsg.text, 'Hello Royal Court!');
 
-    // Start match & roll
+    // Start match & test roll + validTokenIds + auto-pass or move
     const started = await new Promise<{ ok: boolean }>((res) => c1.emit('room:start', res));
     assert.equal(started.ok, true);
 
-    const rolled = await new Promise<{ ok: boolean }>((res) => c1.emit('game:roll', res));
+    const rolledEventPromise = new Promise<any>((res) => c2.once('game:rolled', res));
+    const rolled = await new Promise<{ ok: boolean }>((res) =>
+      c1.emit('game:roll', { roomCode: created.room.code, playerId: 'host-e2e', seatIndex: 0 }, res)
+    );
     assert.equal(rolled.ok, true);
+    const rolledEv = await rolledEventPromise;
+    assert.ok(Array.isArray(rolledEv.validTokenIds), 'game:rolled must include validTokenIds');
+
+    if (rolledEv.validTokenIds.length === 0) {
+      assert.equal(rolledEv.result.autoPassed, true);
+      assert.equal(rolledEv.game.currentTurnSeat, 2, 'Auto-pass must advance turn to guest seat 2');
+      // Verify guest can now roll
+      const guestRoll = await new Promise<{ ok: boolean }>((res) =>
+        c2.emit('game:roll', { roomCode: created.room.code, playerId: 'guest-e2e', seatIndex: 2 }, res)
+      );
+      assert.equal(guestRoll.ok, true);
+    } else {
+      const movedPromise = new Promise<any>((res) => c2.once('game:moved', res));
+      const moved = await new Promise<{ ok: boolean }>((res) =>
+        c1.emit(
+          'game:move',
+          {
+            roomCode: created.room.code,
+            playerId: 'host-e2e',
+            seatIndex: 0,
+            tokenId: rolledEv.validTokenIds[0],
+          },
+          res
+        )
+      );
+      assert.equal(moved.ok, true);
+      const movedEv = await movedPromise;
+      assert.equal(movedEv.result.tokenId, rolledEv.validTokenIds[0]);
+      assert.equal(movedEv.game.phase, 'WAIT_ROLL');
+    }
+
+    // Voice relay fallback & binary voice_chunk broadcast check (must reach c2, not echo back to c1)
+    const relayNotice = new Promise<any>((res) => c2.once('voice:relay-enabled', res));
+    c1.emit('voice:relay-enable');
+    const relayData = await relayNotice;
+    assert.equal(relayData.triggeredBy, 'host-e2e');
+
+    let selfEchoed = false;
+    c1.once('voice_chunk', () => {
+      selfEchoed = true;
+    });
+    const chunkPromise = new Promise<any>((res) => c2.once('voice_chunk', res));
+    const samplePcm = new Int16Array([100, -250, 500, -900]);
+    c1.emit('voice_chunk', {
+      roomCode: created.room.code,
+      sampleRate: 16000,
+      pcm: samplePcm.buffer,
+    });
+    const chunkEv = await chunkPromise;
+    assert.equal(chunkEv.senderId, 'host-e2e');
+    assert.equal(chunkEv.sampleRate, 16000);
+    assert.ok(chunkEv.pcm, 'Expected binary pcm buffer on voice_chunk');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(selfEchoed, false, 'voice_chunk must not echo back to sender');
+
+    // WebRTC renegotiate relay check
+    const renegPromise = new Promise<any>((res) => c1.once('webrtc:renegotiate', res));
+    c2.emit('webrtc:renegotiate', { targetSocketId: c1.id });
+    const renegEv = await renegPromise;
+    assert.equal(renegEv.fromPlayerId, 'guest-e2e');
 
     c1.disconnect();
     c2.disconnect();

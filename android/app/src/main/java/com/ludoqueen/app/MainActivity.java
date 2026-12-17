@@ -42,6 +42,8 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
+        getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+
         getBridge().getWebView().setWebChromeClient(
             new BridgeWebChromeClient(getBridge()) {
                 @Override

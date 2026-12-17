@@ -87,4 +87,44 @@ assert.deepEqual(
 assert.equal(room.players[0].hasCustomCutSound, true);
 assert.equal(room.players[1].hasCustomCutSound, false);
 
+// 8. Verify rollDice & moveToken player/seat/roomCode validation + auto-pass/move progression
+const badRoll = rm.rollDice('sock-p2'); // Seat 0 (host) goes first
+assert.equal(badRoll.ok, false);
+
+const mismatchRoll = rm.rollDice('sock-host', { roomCode: 'WRONG1', playerId: 'host-1', seatIndex: 0 });
+assert.equal(mismatchRoll.ok, false);
+
+// Loop rolls until host gets a 6 so we verify moveToken works cleanly
+let movedOne = false;
+for (let i = 0; i < 60 && !movedOne; i++) {
+  const curSeat = room.game!.currentTurnSeat;
+  const activeSock = curSeat === 0 ? 'sock-host' : 'sock-p2';
+  const activeId = curSeat === 0 ? 'host-1' : 'p2';
+  const rollRes = rm.rollDice(activeSock, { roomCode: room.code, playerId: activeId, seatIndex: curSeat });
+  assert.equal(rollRes.ok, true);
+  if (rollRes.ok) {
+    assert.deepEqual(rollRes.result.validTokenIds, rollRes.result.legalTokenIds);
+    if (rollRes.result.validTokenIds.length === 0) {
+      assert.equal(rollRes.result.autoPassed, true);
+      assert.notEqual(room.game!.currentTurnSeat, curSeat);
+      assert.equal(room.game!.phase, 'WAIT_ROLL');
+    } else {
+      assert.equal(rollRes.result.autoPassed, false);
+      assert.equal(room.game!.phase, 'WAIT_MOVE');
+      const mv = rm.moveToken(activeSock, rollRes.result.validTokenIds[0], {
+        roomCode: room.code,
+        playerId: activeId,
+        seatIndex: curSeat,
+      });
+      assert.equal(mv.ok, true);
+      if (mv.ok) {
+        assert.equal(mv.result.toProgress, 0);
+        assert.equal(room.game!.phase, 'WAIT_ROLL');
+      }
+      movedOne = true;
+    }
+  }
+}
+assert.equal(movedOne, true, 'Expected at least one valid move within 60 rolls');
+
 console.log('All RoomManager multiplayer assertions passed!');

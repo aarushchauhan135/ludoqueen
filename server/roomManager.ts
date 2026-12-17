@@ -163,6 +163,7 @@ export class RoomManager {
       theme: themeValid ? input.preferredTheme : 'royal-classic',
       players: [host],
       game: null,
+      voiceRelayActive: false,
       createdAt: Date.now(),
       chatHistory: [],
     };
@@ -368,9 +369,21 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  public rollDice(socketId: string): { ok: true; room: InternalRoom; result: _RollResult } | { ok: false; error: string } {
+  public rollDice(
+    socketId: string,
+    meta?: { roomCode?: string; playerId?: string; seatIndex?: SeatIndex }
+  ): { ok: true; room: InternalRoom; result: _RollResult } | { ok: false; error: string } {
     const ctx = this.getRoomBySocket(socketId);
     if (!ctx || !ctx.room.game) return { ok: false, error: 'No active game' };
+    if (meta?.roomCode && meta.roomCode.trim().toUpperCase() !== ctx.room.code) {
+      return { ok: false, error: 'Room code mismatch' };
+    }
+    if (meta?.playerId && meta.playerId !== ctx.player.id) {
+      return { ok: false, error: 'Player identity mismatch' };
+    }
+    if (typeof meta?.seatIndex === 'number' && meta.seatIndex !== ctx.player.seat) {
+      return { ok: false, error: 'Player seat mismatch' };
+    }
     try {
       const result: RollResult = applyRoll(ctx.room.game, ctx.player.id);
       return { ok: true, room: ctx.room, result };
@@ -381,10 +394,23 @@ export class RoomManager {
 
   public moveToken(
     socketId: string,
-    tokenId: number
+    tokenId: number,
+    meta?: { roomCode?: string; playerId?: string; seatIndex?: SeatIndex }
   ): { ok: true; room: InternalRoom; result: MoveResult } | { ok: false; error: string } {
     const ctx = this.getRoomBySocket(socketId);
     if (!ctx || !ctx.room.game) return { ok: false, error: 'No active game' };
+    if (!Number.isInteger(tokenId) || tokenId < 0 || tokenId > 3) {
+      return { ok: false, error: 'Invalid token selection' };
+    }
+    if (meta?.roomCode && meta.roomCode.trim().toUpperCase() !== ctx.room.code) {
+      return { ok: false, error: 'Room code mismatch' };
+    }
+    if (meta?.playerId && meta.playerId !== ctx.player.id) {
+      return { ok: false, error: 'Player identity mismatch' };
+    }
+    if (typeof meta?.seatIndex === 'number' && meta.seatIndex !== ctx.player.seat) {
+      return { ok: false, error: 'Player seat mismatch' };
+    }
     try {
       const result = applyMove(ctx.room.game, ctx.player.id, tokenId);
       if (result.gameOver) {

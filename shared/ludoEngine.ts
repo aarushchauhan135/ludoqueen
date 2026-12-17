@@ -147,10 +147,12 @@ export function applyRoll(
     state.lastEventText = `${player.username} rolled three 6s! Turn forfeited — ${nextPlayer.username}'s turn.`;
     return {
       playerId,
+      seat: player.seat,
       dice,
       consecutiveSixes: newConsecutiveSixes,
       forfeitedThreeSixes: true,
       legalTokenIds: [],
+      validTokenIds: [],
       autoPassed: true,
       nextTurnSeat: nextSeat,
     };
@@ -171,10 +173,12 @@ export function applyRoll(
     state.lastEventText = `${player.username} rolled ${dice} (no moves) — ${nextPlayer.username}'s turn.`;
     return {
       playerId,
+      seat: player.seat,
       dice,
       consecutiveSixes: newConsecutiveSixes,
       forfeitedThreeSixes: false,
       legalTokenIds: [],
+      validTokenIds: [],
       autoPassed: true,
       nextTurnSeat: nextSeat,
     };
@@ -187,10 +191,12 @@ export function applyRoll(
 
   return {
     playerId,
+    seat: player.seat,
     dice,
     consecutiveSixes: newConsecutiveSixes,
     forfeitedThreeSixes: false,
     legalTokenIds,
+    validTokenIds: legalTokenIds,
     autoPassed: false,
     nextTurnSeat: state.currentTurnSeat,
   };

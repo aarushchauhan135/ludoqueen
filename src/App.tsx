@@ -31,9 +31,39 @@ import {
   saveAudioSettings,
   saveProfile,
 } from '@/utils/storage';
-import { useVoiceChat } from '@/webrtc/useVoiceChat';
+import { useVoiceChat, type RemoteVoiceStream } from '@/webrtc/useVoiceChat';
 
 type Screen = 'menu' | 'offline-setup' | 'online-browser' | 'room-lobby' | 'game';
+
+const RemoteAudioItem: React.FC<{
+  item: RemoteVoiceStream;
+  muted: boolean;
+}> = ({ item, muted }) => {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.srcObject !== item.stream) {
+      el.srcObject = item.stream;
+    }
+    el.volume = 1;
+    el.muted = muted;
+    if (!muted) {
+      void el.play().catch(() => {});
+    }
+  }, [item.stream, muted]);
+
+  return (
+    <audio
+      ref={audioRef}
+      autoPlay
+      playsInline
+      data-voice-remote={item.socketId}
+      className="hidden"
+    />
+  );
+};
 
 export const App: React.FC = () => {
   const [playerId] = useState<string>(() => getOrCreatePlayerId());
@@ -67,6 +97,12 @@ export const App: React.FC = () => {
 
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
+  const activeRoomRef = useRef<RoomState | null>(null);
+  activeRoomRef.current = activeRoom;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const audioSettingsRef = useRef(audioSettings);
+  audioSettingsRef.current = audioSettings;
 
   // Unlock iOS/Android/Desktop Web Audio on first user interaction
   useEffect(() => {
@@ -104,6 +140,34 @@ export const App: React.FC = () => {
     s.on('connect', () => {
       setServerOnline(true);
       s.emit('rooms:fetch');
+
+      const curRoom = activeRoomRef.current;
+      if (curRoom) {
+        s.emit(
+          'room:join',
+          {
+            code: curRoom.code,
+            enteredCode: curRoom.code,
+            viaTap: false,
+            playerId,
+            username: profileRef.current.username,
+            avatar: profileRef.current.avatar,
+            preferredColor: profileRef.current.preferredColor,
+            preferredShape: profileRef.current.preferredShape,
+            cutSound: audioSettingsRef.current.customCutSound,
+          },
+          (res: { ok: boolean; room?: RoomState; error?: string }) => {
+            if (res.ok && res.room) {
+              setActiveRoom(res.room);
+              s.emit('webrtc:ready');
+            } else {
+              setActiveRoom(null);
+              setScreen('online-browser');
+              setOnlineError(res.error || 'Room session expired. Please rejoin.');
+            }
+          }
+        );
+      }
     });
     s.on('disconnect', () => {
       setServerOnline(false);
@@ -124,6 +188,14 @@ export const App: React.FC = () => {
       setActiveRoom(room);
       void soundEngine.syncRoomCutSounds(room.players);
       setScreen('game');
+    });
+    s.on('game:rolled', ({ game }: { game: GameState }) => {
+      setActiveRoom((prev) => (prev ? { ...prev, game } : prev));
+    });
+    s.on('game:moved', ({ game, status }: { game: GameState; status?: RoomState['status'] }) => {
+      setActiveRoom((prev) =>
+        prev ? { ...prev, game, status: status ?? prev.status } : prev
+      );
     });
     s.on('chat:message', (msg: ChatMessage) => {
       setChatMessages((prev) => [...prev.slice(-80), msg]);
@@ -148,6 +220,7 @@ export const App: React.FC = () => {
     selfPlayerId: playerId,
     players: activeRoom?.players ?? [],
     active: inOnlineRoom,
+    relayInitiallyActive: Boolean(activeRoom?.voiceRelayActive),
   });
 
   const handleSaveProfile = (next: PlayerProfile) => {
@@ -365,6 +438,7 @@ export const App: React.FC = () => {
 
       {screen === 'game' && (
         <GameScreen
+          key={activeRoom ? activeRoom.code : 'offline'}
           mode={activeRoom ? 'online' : 'offline'}
           initialOfflineGame={offlineInitialGame}
           room={activeRoom}
@@ -418,6 +492,16 @@ export const App: React.FC = () => {
         selfPlayerId={playerId}
         onSendMessage={handleSendChat}
       />
+
+      {/* Mounted hidden <audio autoPlay playsInline /> elements for cross-device WebRTC voice playback */}
+      {inOnlineRoom &&
+        voice.remoteStreams.map((streamItem) => (
+          <RemoteAudioItem
+            key={streamItem.socketId}
+            item={streamItem}
+            muted={voice.isDeafened || voice.isRelayMode}
+          />
+        ))}
     </div>
   );
 };

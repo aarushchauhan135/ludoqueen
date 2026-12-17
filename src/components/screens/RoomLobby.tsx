@@ -137,18 +137,26 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void voice.toggleMute()}
+            title={voice.micError ? voice.micError : voice.statusLabel}
             className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
-              voice.isMuted
-                ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
-                : 'bg-emerald-500/25 border-emerald-300 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+              voice.status === 'mic-denied'
+                ? 'bg-amber-500/25 border-amber-400/70 text-amber-100'
+                : voice.status === 'connecting'
+                  ? 'bg-sky-500/25 border-sky-300/70 text-sky-100 animate-pulse'
+                  : voice.status === 'connected'
+                    ? 'bg-emerald-500/25 border-emerald-300 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                    : 'bg-rose-500/20 border-rose-400/60 text-rose-100'
             }`}
           >
             {voice.isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            {voice.isMuted ? 'Mic Muted' : 'Voice Live'}
+            <span>{voice.statusLabel}</span>
+            {voice.isRelayMode && !voice.isMuted && (
+              <span className="text-[10px] opacity-80">(Relay)</span>
+            )}
           </button>
 
           <button

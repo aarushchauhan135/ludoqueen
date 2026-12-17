@@ -11,6 +11,7 @@ import type {
   CutSoundPayload,
   EmojiId,
   EmojiReactionEvent,
+  SeatIndex,
   TokenColorId,
   TokenShapeId,
 } from '../shared/types';
@@ -200,33 +201,54 @@ io.on('connection', (socket) => {
     ack?.({ ok: true });
   });
 
-  socket.on('game:roll', (ack?: (res: { ok: boolean; error?: string }) => void) => {
-    const res = rooms.rollDice(socket.id);
-    if (!res.ok) {
-      ack?.({ ok: false, error: res.error });
-      return;
+  socket.on(
+    'game:roll',
+    (
+      payloadOrAck?:
+        | { roomCode?: string; playerId?: string; seatIndex?: SeatIndex }
+        | ((res: { ok: boolean; error?: string }) => void),
+      maybeAck?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      const ack = typeof payloadOrAck === 'function' ? payloadOrAck : maybeAck;
+      const meta = typeof payloadOrAck === 'function' ? undefined : payloadOrAck;
+      const res = rooms.rollDice(socket.id, meta);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      io.to(res.room.code).emit('game:rolled', {
+        result: res.result,
+        game: res.room.game,
+        validTokenIds: res.result.legalTokenIds,
+      });
+      ack?.({ ok: true });
     }
-    io.to(res.room.code).emit('game:rolled', {
-      result: res.result,
-      game: res.room.game,
-    });
-    ack?.({ ok: true });
-  });
+  );
 
-  socket.on('game:move', (payload: { tokenId: number }, ack?: (res: { ok: boolean; error?: string }) => void) => {
-    const res = rooms.moveToken(socket.id, payload.tokenId);
-    if (!res.ok) {
-      ack?.({ ok: false, error: res.error });
-      return;
+  socket.on(
+    'game:move',
+    (
+      payload: { tokenId?: number; roomCode?: string; playerId?: string; seatIndex?: SeatIndex } | null | undefined,
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!payload || typeof payload.tokenId !== 'number') {
+        ack?.({ ok: false, error: 'Invalid move payload' });
+        return;
+      }
+      const res = rooms.moveToken(socket.id, payload.tokenId, payload);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      io.to(res.room.code).emit('game:moved', {
+        result: res.result,
+        game: res.room.game,
+        status: res.room.status,
+        cutSoundOwnerId: res.result.captured.length > 0 ? res.result.playerId : null,
+      });
+      ack?.({ ok: true });
     }
-    io.to(res.room.code).emit('game:moved', {
-      result: res.result,
-      game: res.room.game,
-      status: res.room.status,
-      cutSoundOwnerId: res.result.captured.length > 0 ? res.result.playerId : null,
-    });
-    ack?.({ ok: true });
-  });
+  );
 
   // Real-time text chat
   socket.on('chat:send', (payload: { text: string }) => {
@@ -251,7 +273,7 @@ io.on('connection', (socket) => {
     io.to(ctx.room.code).emit('emoji:reaction', event);
   });
 
-  // WebRTC Peer-to-Peer Voice Mesh Signaling
+  // WebRTC Peer-to-Peer Voice Mesh Signaling & Socket.io Audio Relay Fallback
   socket.on('webrtc:ready', () => {
     const ctx = rooms.getRoomBySocket(socket.id);
     if (!ctx) return;
@@ -259,11 +281,26 @@ io.on('connection', (socket) => {
       socketId: socket.id,
       playerId: ctx.player.id,
     });
+    socket.emit('webrtc:room-peers', {
+      peers: ctx.room.players
+        .filter((p) => p.id !== ctx.player.id && p.connected && p.socketId)
+        .map((p) => ({ socketId: p.socketId, playerId: p.id })),
+      relayActive: Boolean(ctx.room.voiceRelayActive),
+    });
   });
 
-  socket.on('webrtc:offer', (payload: { targetSocketId: string; sdp: unknown }) => {
+  socket.on('webrtc:renegotiate', (payload: { targetSocketId?: string } | null | undefined) => {
     const ctx = rooms.getRoomBySocket(socket.id);
-    if (!ctx) return;
+    if (!ctx || !payload?.targetSocketId) return;
+    io.to(payload.targetSocketId).emit('webrtc:renegotiate', {
+      fromSocketId: socket.id,
+      fromPlayerId: ctx.player.id,
+    });
+  });
+
+  socket.on('webrtc:offer', (payload: { targetSocketId?: string; sdp: unknown } | null | undefined) => {
+    const ctx = rooms.getRoomBySocket(socket.id);
+    if (!ctx || !payload?.targetSocketId) return;
     io.to(payload.targetSocketId).emit('webrtc:offer', {
       fromSocketId: socket.id,
       fromPlayerId: ctx.player.id,
@@ -271,9 +308,9 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('webrtc:answer', (payload: { targetSocketId: string; sdp: unknown }) => {
+  socket.on('webrtc:answer', (payload: { targetSocketId?: string; sdp: unknown } | null | undefined) => {
     const ctx = rooms.getRoomBySocket(socket.id);
-    if (!ctx) return;
+    if (!ctx || !payload?.targetSocketId) return;
     io.to(payload.targetSocketId).emit('webrtc:answer', {
       fromSocketId: socket.id,
       fromPlayerId: ctx.player.id,
@@ -281,12 +318,52 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('webrtc:ice-candidate', (payload: { targetSocketId: string; candidate: unknown }) => {
+  socket.on('webrtc:ice-candidate', (payload: { targetSocketId?: string; candidate: unknown } | null | undefined) => {
+    if (!payload?.targetSocketId) return;
     io.to(payload.targetSocketId).emit('webrtc:ice-candidate', {
       fromSocketId: socket.id,
       candidate: payload.candidate,
     });
   });
+
+  socket.on('voice:relay-enable', () => {
+    const ctx = rooms.getRoomBySocket(socket.id);
+    if (!ctx) return;
+    if (!ctx.room.voiceRelayActive) {
+      ctx.room.voiceRelayActive = true;
+    }
+    io.to(ctx.room.code).emit('voice:relay-enabled', {
+      triggeredBy: ctx.player.id,
+    });
+  });
+
+  socket.on(
+    'voice_chunk',
+    (payload: { roomCode?: string; sampleRate?: number; pcm?: ArrayBuffer | Uint8Array | Buffer } | null | undefined) => {
+      const ctx = rooms.getRoomBySocket(socket.id);
+      if (!ctx || !payload?.pcm) return;
+      const raw = payload.pcm;
+      const byteLength =
+        raw instanceof ArrayBuffer
+          ? raw.byteLength
+          : ArrayBuffer.isView(raw)
+            ? raw.byteLength
+            : 0;
+      if (byteLength <= 0 || byteLength > 32768) return;
+      const sampleRate =
+        typeof payload.sampleRate === 'number' &&
+        payload.sampleRate >= 8000 &&
+        payload.sampleRate <= 48000
+          ? payload.sampleRate
+          : 16000;
+      socket.to(ctx.room.code).emit('voice_chunk', {
+        senderId: ctx.player.id,
+        senderSocketId: socket.id,
+        sampleRate,
+        pcm: raw,
+      });
+    }
+  );
 
   socket.on('voice:state', (payload: { isMuted?: boolean; isSpeaking?: boolean }) => {
     const ctx = rooms.getRoomBySocket(socket.id);

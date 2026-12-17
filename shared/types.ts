@@ -133,6 +133,7 @@ export interface RoomState {
   theme: BoardThemeId;
   players: RoomPlayer[];
   game: GameState | null;
+  voiceRelayActive?: boolean;
 }
 
 export interface TokenState {
@@ -183,10 +184,12 @@ export interface MoveResult {
 
 export interface RollResult {
   playerId: string;
+  seat: SeatIndex;
   dice: number;
   consecutiveSixes: number;
   forfeitedThreeSixes: boolean;
   legalTokenIds: number[];
+  validTokenIds: number[];
   autoPassed: boolean;
   nextTurnSeat: SeatIndex;
 }

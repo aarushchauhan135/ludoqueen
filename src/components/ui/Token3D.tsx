@@ -35,9 +35,8 @@ export const Token3D: React.FC<Token3DProps> = ({
   const dark = cfg.isRainbow ? '#4F46E5' : cfg.dark;
   const rim = cfg.rim;
 
-  return (
+  const content = (
     <motion.div
-      onClick={onClick}
       animate={
         isHopping
           ? { y: -11, scale: 1.24 }
@@ -52,11 +51,7 @@ export const Token3D: React.FC<Token3DProps> = ({
             ? { duration: 0.85, repeat: Infinity, ease: 'easeInOut' }
             : { duration: 0.16 }
       }
-      whileTap={onClick ? { scale: 0.92 } : undefined}
-      style={size === 'full' ? { width: '100%', height: '100%' } : { width: size, height: size }}
-      className={`relative flex items-center justify-center select-none ${
-        onClick ? 'cursor-pointer' : ''
-      }`}
+      className="relative flex items-center justify-center select-none w-full h-full pointer-events-none"
     >
       {/* Dynamic Board Drop Shadow (lifts and softens when hopping!) */}
       <span
@@ -302,5 +297,30 @@ export const Token3D: React.FC<Token3DProps> = ({
         </span>
       )}
     </motion.div>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label="Move token"
+        style={size === 'full' ? { width: '100%', height: '100%' } : { width: size, height: size }}
+        className="relative flex items-center justify-center select-none cursor-pointer bg-transparent border-0 p-0 focus:outline-none touch-manipulation"
+      >
+        {/* Slightly expanded invisible hit target for reliable mobile thumb taps */}
+        <span aria-hidden className="absolute -inset-2 rounded-full" />
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      style={size === 'full' ? { width: '100%', height: '100%' } : { width: size, height: size }}
+      className="relative flex items-center justify-center select-none pointer-events-none"
+    >
+      {content}
+    </div>
   );
 };
