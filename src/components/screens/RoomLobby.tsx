@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  HelpCircle,
   Lock,
   MessageCircle,
   Mic,
@@ -12,13 +13,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { BOARD_THEMES, TOKEN_COLOR_MAP, TOKEN_SHAPES } from '@shared/constants';
-import type { BoardThemeId, RoomState, TokenColorId, TokenShapeId } from '@shared/types';
+import { BOARD_THEMES, GAME_MODES, TOKEN_COLOR_MAP, TOKEN_SHAPES } from '@shared/constants';
+import type { BoardThemeId, GameModeId, RoomState, TokenColorId, TokenShapeId } from '@shared/types';
 import type { VoiceChatState } from '@/webrtc/useVoiceChat';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { ColorShapePicker } from '@/components/ui/ColorShapePicker';
 import { GlossyButton } from '@/components/ui/GlossyButton';
+import { ModeBadge, ModeIcon } from '@/components/ui/ModeBadge';
 import { Token3D } from '@/components/ui/Token3D';
+import { unlockDomainAudio } from '@/utils/domainIntroAudio';
 
 interface RoomLobbyProps {
   room: RoomState;
@@ -27,8 +30,14 @@ interface RoomLobbyProps {
   unreadChat: number;
   errorMsg: string | null;
   onLeave: () => void;
+  onOpenHelp: (tab?: GameModeId | 'basics') => void;
   onToggleLock: () => void;
-  onUpdateCustomization: (patch: { color?: TokenColorId; shape?: TokenShapeId; theme?: BoardThemeId }) => void;
+  onUpdateCustomization: (patch: {
+    color?: TokenColorId;
+    shape?: TokenShapeId;
+    theme?: BoardThemeId;
+    gameMode?: GameModeId;
+  }) => void;
   onStartGame: () => void;
   onOpenChat: () => void;
 }
@@ -40,6 +49,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   unreadChat,
   errorMsg,
   onLeave,
+  onOpenHelp,
   onToggleLock,
   onUpdateCustomization,
   onStartGame,
@@ -49,7 +59,10 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 
   const selfPlayer = room.players.find((p) => p.id === selfPlayerId);
   const isHost = Boolean(selfPlayer?.isHost);
-  const canStart = isHost && room.players.length >= 2 && room.players.length <= 4;
+  const gameMode: GameModeId = room.gameMode ?? 'classic';
+  const isTagTeam = gameMode === 'tag-team-2v2';
+  const requiredPlayers = isTagTeam ? 4 : 2;
+  const canStart = isHost && room.players.length >= requiredPlayers && room.players.length <= 4;
 
   const takenColors = useMemo(() => {
     const map: Partial<Record<TokenColorId, string>> = {};
@@ -128,12 +141,28 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 
       {/* Room Title + Voice & Chat Strip */}
       <div className="royal-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display font-bold text-xl sm:text-2xl text-amber-200">
-            {room.name}
-          </h1>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display font-bold text-xl sm:text-2xl text-amber-200">
+              {room.name}
+            </h1>
+            <ModeBadge modeId={gameMode} />
+            <button
+              type="button"
+              onClick={() => onOpenHelp(gameMode)}
+              title="Mode Rules"
+              className="w-6 h-6 rounded-full bg-amber-400/20 border border-amber-300/60 text-amber-200 flex items-center justify-center hover:bg-amber-400/35"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </button>
+          </div>
           <p className="text-xs text-indigo-200/80">
-            {room.players.length}/4 Players seated • Waiting for {room.players.length < 2 ? 'at least 2 players' : 'host to start'}
+            {room.players.length}/4 Players seated •{' '}
+            {isTagTeam
+              ? room.players.length < 4
+                ? '2v2 Tag-Team requires strictly 4 players'
+                : 'Team A (Seats 1 & 3) vs Team B (Seats 2 & 4) ready!'
+              : `Waiting for ${room.players.length < 2 ? 'at least 2 players' : 'host to start'}`}
           </p>
         </div>
 
@@ -241,6 +270,17 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                 <div className="font-display font-bold text-sm text-white truncate">
                   {p.username} {p.id === selfPlayerId ? '(You)' : ''}
                 </div>
+                {isTagTeam && (
+                  <span
+                    className={`mt-0.5 inline-block px-2 py-0.5 rounded-full text-[9px] font-black border ${
+                      slotIdx % 2 === 0
+                        ? 'bg-cyan-500/25 border-cyan-300/60 text-cyan-100'
+                        : 'bg-amber-500/25 border-amber-300/60 text-amber-100'
+                    }`}
+                  >
+                    Team {slotIdx % 2 === 0 ? 'A' : 'B'}
+                  </span>
+                )}
                 <div className="flex items-center justify-center gap-1.5 mt-1">
                   <Token3D color={p.color} shape={p.shape} size={22} />
                   <span className="text-[11px] font-semibold truncate" style={{ color: c.light }}>
@@ -261,10 +301,37 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
       {/* Board Theme (Host) + Personal Color/Shape Picker */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="royal-panel rounded-3xl p-4 space-y-3">
-          <span className="block text-xs font-bold uppercase tracking-wider text-amber-300">
+          <div>
+            <span className="block text-xs font-bold uppercase tracking-wider text-amber-300 mb-2">
+              Game Mode {isHost ? '(Host Picks)' : ''}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {GAME_MODES.filter((m) => m.implemented).map((m) => {
+                const active = gameMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => onUpdateCustomization({ gameMode: m.id })}
+                    className={`px-2 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                      active
+                        ? 'border-amber-300 bg-amber-400/25 text-amber-100'
+                        : 'border-white/10 bg-black/25 text-indigo-200/80'
+                    } ${!isHost ? 'cursor-default opacity-80' : 'hover:bg-white/10 cursor-pointer'}`}
+                  >
+                    <ModeIcon icon={m.icon} className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{m.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <span className="block text-xs font-bold uppercase tracking-wider text-amber-300 pt-1">
             Room Board Theme {isHost ? '(Host Picks)' : ''}
           </span>
-          <div className="space-y-2">
+          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
             {BOARD_THEMES.map((t) => {
               const active = room.theme === t.id;
               return (
@@ -308,11 +375,16 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
           size="xl"
           className="w-full"
           disabled={!canStart}
-          onClick={onStartGame}
+          onClick={() => {
+            void unlockDomainAudio();
+            onStartGame();
+          }}
         >
           <Play className="w-5 h-5 fill-current" />
-          {room.players.length < 2
-            ? 'Need at least 2 Players to Start'
+          {room.players.length < requiredPlayers
+            ? isTagTeam
+              ? `Need 4 Players for 2v2 (${room.players.length}/4)`
+              : 'Need at least 2 Players to Start'
             : `Start Match (${room.players.length} Players)`}
         </GlossyButton>
       ) : (

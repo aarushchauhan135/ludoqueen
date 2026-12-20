@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, KeyRound, Lock, Plus, RefreshCw, Unlock, Users } from 'lucide-react';
-import { BOARD_THEME_MAP } from '@shared/constants';
-import type { PublicRoomSummary } from '@shared/types';
+import { ArrowLeft, HelpCircle, KeyRound, Lock, Plus, RefreshCw, Unlock, Users } from 'lucide-react';
+import { BOARD_THEME_MAP, GAME_MODES, GAME_MODE_MAP } from '@shared/constants';
+import type { GameModeId, PublicRoomSummary } from '@shared/types';
 import { GlossyButton } from '@/components/ui/GlossyButton';
+import { ModeBadge, ModeIcon } from '@/components/ui/ModeBadge';
 
 interface OnlineBrowserProps {
   rooms: PublicRoomSummary[];
@@ -11,8 +12,9 @@ interface OnlineBrowserProps {
   errorMsg: string | null;
   onClearError: () => void;
   onBack: () => void;
+  onOpenHelp: (tab?: GameModeId | 'basics') => void;
   onRefresh: () => void;
-  onCreateRoom: (isLocked: boolean) => void;
+  onCreateRoom: (isLocked: boolean, gameMode: GameModeId) => void;
   onJoinByCode: (code: string) => void;
   onTapRoom: (room: PublicRoomSummary, enteredCode?: string) => void;
 }
@@ -23,6 +25,7 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
   errorMsg,
   onClearError,
   onBack,
+  onOpenHelp,
   onRefresh,
   onCreateRoom,
   onJoinByCode,
@@ -30,6 +33,7 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
 }) => {
   const [joinCode, setJoinCode] = useState('');
   const [createLocked, setCreateLocked] = useState(false);
+  const [selectedMode, setSelectedMode] = useState<GameModeId>('classic');
   const [lockedPromptRoom, setLockedPromptRoom] = useState<PublicRoomSummary | null>(null);
   const [modalCode, setModalCode] = useState('');
 
@@ -102,12 +106,56 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
       {/* Create Room + Join by 6-Character Code */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div className="royal-panel rounded-3xl p-4 flex flex-col justify-between gap-3">
-          <div>
-            <h2 className="font-display font-bold text-lg text-white">Create Private/Open Room</h2>
-            <p className="text-xs text-indigo-200/80 mt-0.5">
-              Generates a 6-character code &amp; names it after your username.
-            </p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="font-display font-bold text-lg text-white">Create Private/Open Room</h2>
+              <p className="text-xs text-indigo-200/80 mt-0.5">
+                {GAME_MODE_MAP[selectedMode].tagline}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenHelp(selectedMode)}
+              title="All 8 Modes Guide"
+              className="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-300/60 text-amber-200 hover:bg-amber-400/30 flex items-center justify-center shrink-0"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
           </div>
+
+          {/* 8-Mode Selector Grid (4 Playable Now + 4 Online-Only Coming Next) */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {GAME_MODES.map((m) => {
+              const active = selectedMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={!m.implemented}
+                  onClick={() => setSelectedMode(m.id)}
+                  title={m.implemented ? m.name : `${m.name} (Coming Next Update)`}
+                  className={`relative p-1.5 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition ${
+                    !m.implemented
+                      ? 'bg-black/20 border-white/10 text-white/35 cursor-not-allowed'
+                      : active
+                        ? 'border-amber-300 bg-amber-400/25 text-white ring-1 ring-amber-300'
+                        : 'bg-black/30 border-white/15 text-indigo-100 hover:bg-white/10'
+                  }`}
+                >
+                  <ModeIcon icon={m.icon} className="w-3.5 h-3.5" />
+                  <span className="text-[9px] font-bold leading-tight truncate max-w-full">
+                    {m.shortName}
+                  </span>
+                  {!m.implemented && (
+                    <span className="text-[7px] font-black uppercase text-sky-300/80">
+                      Soon
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-black/30 border border-white/10">
             <span className="text-xs font-semibold flex items-center gap-1.5 text-amber-100">
               {createLocked ? <Lock className="w-3.5 h-3.5 text-rose-300" /> : <Unlock className="w-3.5 h-3.5 text-emerald-300" />}
@@ -129,10 +177,10 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
             variant="gold"
             size="lg"
             disabled={!connected}
-            onClick={() => onCreateRoom(createLocked)}
+            onClick={() => onCreateRoom(createLocked, selectedMode)}
             className="w-full"
           >
-            <Plus className="w-5 h-5" /> Create Room
+            <Plus className="w-5 h-5" /> Create {GAME_MODE_MAP[selectedMode].shortName} Room
           </GlossyButton>
         </div>
 
@@ -203,7 +251,8 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
                         {room.name}
                       </span>
                     </div>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-indigo-200/80">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-indigo-200/80">
+                      <ModeBadge modeId={room.gameMode ?? 'classic'} compact />
                       <span>{t?.name || 'Royal Classic'}</span>
                       <span>•</span>
                       <span>{room.isLocked ? 'Code Required' : 'Tap to Join'}</span>

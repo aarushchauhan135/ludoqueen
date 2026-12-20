@@ -1,4 +1,5 @@
 import React from 'react';
+import { JjkAvatarGraphic } from './jjkAvatars';
 
 interface AvatarVisualProps {
   avatar: string;
@@ -41,6 +42,10 @@ export const AvatarGraphic: React.FC<AvatarVisualProps> = ({ avatar, username = 
         draggable={false}
       />
     );
+  }
+
+  if (avatar?.startsWith('jjk-')) {
+    return <JjkAvatarGraphic id={avatar} username={username} className={className} />;
   }
 
   const cfg = AVATAR_STYLES[avatar] || AVATAR_STYLES['avatar-1'];

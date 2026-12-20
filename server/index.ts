@@ -11,11 +11,15 @@ import type {
   CutSoundPayload,
   EmojiId,
   EmojiReactionEvent,
+  GameModeId,
+  GameState,
+  LawId,
+  RevengeCardId,
   SeatIndex,
   TokenColorId,
   TokenShapeId,
 } from '../shared/types';
-import { RoomManager } from './roomManager';
+import { RoomManager, sanitizeRoomForRecipient, type InternalRoom } from './roomManager';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,6 +68,135 @@ function broadcastRoomList() {
   io.emit('rooms:list', rooms.listPublicRooms());
 }
 
+/**
+ * Send personalized room/game state to every player socket so secret data
+ * (hidden Gamble weights, Revenge cards, invisible mines, Liar's Dice true roll)
+ * NEVER leaks to opponents!
+ */
+function emitRoomUpdated(room: InternalRoom) {
+  for (const p of room.players) {
+    if (!p.socketId) continue;
+    io.to(p.socketId).emit('room:updated', sanitizeRoomForRecipient(room, p.id));
+  }
+}
+
+function emitGameEvent(
+  room: InternalRoom,
+  event: string,
+  buildPayload: (playerId: string, sanitizedGame: GameState | null) => unknown
+) {
+  for (const p of room.players) {
+    if (!p.socketId) continue;
+    const sanitizedGame = room.game
+      ? sanitizeRoomForRecipient(room, p.id).game
+      : null;
+    io.to(p.socketId).emit(event, buildPayload(p.id, sanitizedGame));
+  }
+}
+
+function emitPrivateGambleFeedback(
+  room: InternalRoom,
+  feedbacks?: Array<{ playerId: string; kind: 'jackpot' | 'nerf'; message: string }>
+) {
+  if (!feedbacks?.length) return;
+  for (const fb of feedbacks) {
+    const p = room.players.find((pl) => pl.id === fb.playerId);
+    if (p?.socketId) {
+      io.to(p.socketId).emit('gamble:feedback', { kind: fb.kind, message: fb.message });
+    }
+  }
+}
+
+const roomTimers = new Map<string, NodeJS.Timeout>();
+
+function clearRoomTimer(code: string) {
+  const existing = roomTimers.get(code);
+  if (existing) {
+    clearTimeout(existing);
+    roomTimers.delete(code);
+  }
+}
+
+function scheduleRoomTimers(room: InternalRoom | null) {
+  if (!room) return;
+  clearRoomTimer(room.code);
+  if (room.status !== 'playing' || !room.game) return;
+  const g = room.game;
+
+  let deadline: number | null = null;
+  if (g.phase === 'WAIT_FREEZE' && g.freezeDeadline) {
+    deadline = g.freezeDeadline;
+  } else if (g.phase === 'WAIT_LAW_CHOICE' && g.pendingLawChoice) {
+    deadline = g.pendingLawChoice.deadline;
+  } else if (g.phase === 'WAIT_BET' && g.betDeadline) {
+    deadline = g.betDeadline;
+  } else if (g.phase === 'WAIT_GAMBLE_BUFF' && g.gambleBuffDeadline) {
+    deadline = g.gambleBuffDeadline;
+  } else if (g.phase === 'WAIT_SNATCH' && g.pendingSnatch) {
+    deadline = g.pendingSnatch.deadline;
+  } else if (g.phase === 'WAIT_DECLARE' && g.declareDeadline) {
+    deadline = g.declareDeadline;
+  } else if (g.phase === 'WAIT_BLUFF' && g.pendingBluff) {
+    deadline = g.pendingBluff.deadline;
+  } else if (
+    (g.gameMode === 'culling' || g.gameMode === 'board-chaos') &&
+    g.turnDeadline &&
+    (g.phase === 'WAIT_ROLL' || g.phase === 'WAIT_MOVE')
+  ) {
+    deadline = g.turnDeadline;
+  }
+
+  if (!deadline) return;
+  const delayMs = Math.max(80, deadline - Date.now() + 180);
+  const timer = setTimeout(() => {
+    roomTimers.delete(room.code);
+    const resolved = rooms.autoResolveTimeout(room.code);
+    if (!resolved) return;
+    if (resolved.kind === 'freeze') {
+      emitGameEvent(resolved.room, 'game:froze', (_pid, game) => ({
+        result: resolved.result,
+        game,
+      }));
+    } else if (resolved.kind === 'law') {
+      emitGameEvent(resolved.room, 'game:law-chosen', (_pid, game) => ({
+        result: resolved.result,
+        game,
+      }));
+    } else if (resolved.kind === 'roll') {
+      emitGameEvent(resolved.room, 'game:rolled', (pid, game) => ({
+        result:
+          resolved.result.isSecretRoll && pid !== resolved.result.playerId
+            ? { ...resolved.result, dice: 0, rawDice: undefined }
+            : resolved.result,
+        game,
+        validTokenIds: resolved.result.legalTokenIds,
+      }));
+    } else if (resolved.kind === 'move') {
+      const cutOwner =
+        resolved.result.mineExplosion?.mineOwnerPlayerId ??
+        (resolved.result.captured.length > 0 ? resolved.result.playerId : null);
+      emitGameEvent(resolved.room, 'game:moved', (_pid, game) => ({
+        result: resolved.result,
+        game,
+        status: resolved.room.status,
+        cutSoundOwnerId: cutOwner,
+      }));
+    } else if (resolved.kind === 'bluff') {
+      emitGameEvent(resolved.room, 'game:bluff-resolved', (_pid, game) => ({
+        outcome: resolved.outcome,
+        game,
+        status: resolved.room.status,
+        cutSoundOwnerId: resolved.cutSoundOwnerId,
+      }));
+    } else if (resolved.kind === 'state') {
+      emitPrivateGambleFeedback(resolved.room, resolved.feedbacks);
+      emitGameEvent(resolved.room, 'game:state-sync', (_pid, game) => ({ game }));
+    }
+    scheduleRoomTimers(resolved.room);
+  }, delayMs);
+  roomTimers.set(room.code, timer);
+}
+
 io.on('connection', (socket) => {
   // Send live active rooms immediately on connect
   socket.emit('rooms:list', rooms.listPublicRooms());
@@ -82,6 +215,7 @@ io.on('connection', (socket) => {
         preferredColor: TokenColorId;
         preferredShape: TokenShapeId;
         preferredTheme: BoardThemeId;
+        gameMode?: GameModeId;
         isLocked?: boolean;
         cutSound?: CutSoundPayload | null;
       },
@@ -93,8 +227,9 @@ io.on('connection', (socket) => {
       });
       socket.join(room.code);
       broadcastRoomList();
-      ack?.({ ok: true, room });
-      io.to(room.code).emit('room:updated', room);
+      const safeRoom = sanitizeRoomForRecipient(room, payload.playerId);
+      ack?.({ ok: true, room: safeRoom });
+      emitRoomUpdated(room);
     }
   );
 
@@ -125,8 +260,12 @@ io.on('connection', (socket) => {
       }
       socket.join(res.room.code);
       broadcastRoomList();
-      ack?.({ ok: true, room: res.room, chatHistory: res.room.chatHistory });
-      io.to(res.room.code).emit('room:updated', res.room);
+      ack?.({
+        ok: true,
+        room: sanitizeRoomForRecipient(res.room, payload.playerId),
+        chatHistory: res.room.chatHistory,
+      });
+      emitRoomUpdated(res.room);
     }
   );
 
@@ -135,8 +274,11 @@ io.on('connection', (socket) => {
     if (info) {
       socket.leave(info.roomCode);
       if (info.room) {
-        io.to(info.roomCode).emit('room:updated', info.room);
+        scheduleRoomTimers(info.room);
+        emitRoomUpdated(info.room);
         io.to(info.roomCode).emit('webrtc:peer-left', { playerId: info.removedPlayerId, socketId: socket.id });
+      } else {
+        clearRoomTimer(info.roomCode);
       }
       broadcastRoomList();
     }
@@ -149,7 +291,7 @@ io.on('connection', (socket) => {
       ack?.({ ok: false, error: res.error });
       return;
     }
-    io.to(res.room.code).emit('room:updated', res.room);
+    emitRoomUpdated(res.room);
     broadcastRoomList();
     ack?.({ ok: true });
   });
@@ -157,7 +299,14 @@ io.on('connection', (socket) => {
   socket.on(
     'room:update-customization',
     (
-      patch: { color?: TokenColorId; shape?: TokenShapeId; theme?: BoardThemeId; username?: string; avatar?: string },
+      patch: {
+        color?: TokenColorId;
+        shape?: TokenShapeId;
+        theme?: BoardThemeId;
+        gameMode?: GameModeId;
+        username?: string;
+        avatar?: string;
+      },
       ack?: (res: { ok: boolean; error?: string }) => void
     ) => {
       const res = rooms.updateCustomization(socket.id, patch);
@@ -165,7 +314,7 @@ io.on('connection', (socket) => {
         ack?.({ ok: false, error: res.error });
         return;
       }
-      io.to(res.room.code).emit('room:updated', res.room);
+      emitRoomUpdated(res.room);
       broadcastRoomList();
       ack?.({ ok: true });
     }
@@ -174,7 +323,7 @@ io.on('connection', (socket) => {
   socket.on('player:set-cut-sound', (cutSound: CutSoundPayload | null) => {
     const room = rooms.updateCutSound(socket.id, cutSound);
     if (room) {
-      io.to(room.code).emit('room:updated', room);
+      emitRoomUpdated(room);
     }
   });
 
@@ -184,8 +333,13 @@ io.on('connection', (socket) => {
       ack?.({ ok: false, error: res.error });
       return;
     }
-    io.to(res.room.code).emit('room:updated', res.room);
-    io.to(res.room.code).emit('game:started', res.room);
+    emitRoomUpdated(res.room);
+    for (const p of res.room.players) {
+      if (p.socketId) {
+        io.to(p.socketId).emit('game:started', sanitizeRoomForRecipient(res.room, p.id));
+      }
+    }
+    scheduleRoomTimers(res.room);
     broadcastRoomList();
     ack?.({ ok: true });
   });
@@ -196,7 +350,8 @@ io.on('connection', (socket) => {
       ack?.({ ok: false, error: res.error });
       return;
     }
-    io.to(res.room.code).emit('room:updated', res.room);
+    clearRoomTimer(res.room.code);
+    emitRoomUpdated(res.room);
     broadcastRoomList();
     ack?.({ ok: true });
   });
@@ -216,11 +371,16 @@ io.on('connection', (socket) => {
         ack?.({ ok: false, error: res.error });
         return;
       }
-      io.to(res.room.code).emit('game:rolled', {
-        result: res.result,
-        game: res.room.game,
+      emitPrivateGambleFeedback(res.room, res.privateFeedback);
+      emitGameEvent(res.room, 'game:rolled', (pid, game) => ({
+        result:
+          res.result.isSecretRoll && pid !== res.result.playerId
+            ? { ...res.result, dice: 0, rawDice: undefined }
+            : res.result,
+        game,
         validTokenIds: res.result.legalTokenIds,
-      });
+      }));
+      scheduleRoomTimers(res.room);
       ack?.({ ok: true });
     }
   );
@@ -240,12 +400,225 @@ io.on('connection', (socket) => {
         ack?.({ ok: false, error: res.error });
         return;
       }
-      io.to(res.room.code).emit('game:moved', {
+      const cutOwner =
+        res.result.mineExplosion?.mineOwnerPlayerId ??
+        (res.result.captured.length > 0 ? res.result.playerId : null);
+      emitGameEvent(res.room, 'game:moved', (_pid, game) => ({
         result: res.result,
-        game: res.room.game,
+        game,
         status: res.room.status,
-        cutSoundOwnerId: res.result.captured.length > 0 ? res.result.playerId : null,
-      });
+        cutSoundOwnerId: cutOwner,
+      }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on(
+    'game:place-bet',
+    (payload: { guess?: number } | null | undefined, ack?: (res: { ok: boolean; error?: string }) => void) => {
+      if (!payload || typeof payload.guess !== 'number') {
+        ack?.({ ok: false, error: 'Invalid bet' });
+        return;
+      }
+      const res = rooms.placeBet(socket.id, payload.guess);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:state-sync', (_pid, game) => ({ game }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on(
+    'game:gamble-buff',
+    (payload: { chosenNumber?: number } | null | undefined, ack?: (res: { ok: boolean; error?: string }) => void) => {
+      if (!payload || typeof payload.chosenNumber !== 'number') {
+        ack?.({ ok: false, error: 'Invalid buff choice' });
+        return;
+      }
+      const res = rooms.chooseGambleBuff(socket.id, payload.chosenNumber);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      socket.emit('gamble:feedback', { kind: 'jackpot', message: res.feedback });
+      emitGameEvent(res.room, 'game:state-sync', (_pid, game) => ({ game }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on('game:snatch', (ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const res = rooms.snatchRoll(socket.id);
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    emitGameEvent(res.room, 'game:state-sync', (_pid, game) => ({ game }));
+    scheduleRoomTimers(res.room);
+    ack?.({ ok: true });
+  });
+
+  socket.on(
+    'game:use-revenge-card',
+    (
+      payload: {
+        cardId?: Exclude<RevengeCardId, 'snatch'>;
+        ownTokenId?: number;
+        targetPlayerId?: string;
+        targetTokenId?: number;
+      } | null | undefined,
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!payload || !payload.cardId) {
+        ack?.({ ok: false, error: 'Invalid card' });
+        return;
+      }
+      const res = rooms.playRevengeCard(socket.id, payload.cardId, payload);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:state-sync', (_pid, game) => ({
+        game,
+        banner: res.banner,
+      }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on(
+    'game:place-mine',
+    (payload: { trackIndex?: number } | null | undefined, ack?: (res: { ok: boolean; error?: string }) => void) => {
+      if (!payload || typeof payload.trackIndex !== 'number') {
+        ack?.({ ok: false, error: 'Invalid tile' });
+        return;
+      }
+      const res = rooms.dropChaosMine(socket.id, payload.trackIndex);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:state-sync', (_pid, game) => ({ game }));
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on(
+    'game:declare-and-move',
+    (
+      payload: { claimedDice?: number; tokenId?: number | null } | null | undefined,
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!payload || typeof payload.claimedDice !== 'number') {
+        ack?.({ ok: false, error: 'Invalid claim' });
+        return;
+      }
+      const res = rooms.declareAndMove(socket.id, payload.claimedDice, payload.tokenId ?? null);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:state-sync', (_pid, game) => ({ game }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on('game:call-bluff', (ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const res = rooms.callBluff(socket.id);
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    emitGameEvent(res.room, 'game:bluff-resolved', (_pid, game) => ({
+      outcome: res.outcome,
+      game,
+      status: res.room.status,
+      cutSoundOwnerId: res.cutSoundOwnerId,
+    }));
+    scheduleRoomTimers(res.room);
+    ack?.({ ok: true });
+  });
+
+  socket.on(
+    'game:freeze',
+    (
+      payload: {
+        targetPlayerId?: string;
+        targetTokenId?: number;
+        roomCode?: string;
+        playerId?: string;
+      } | null | undefined,
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!payload || !payload.targetPlayerId || typeof payload.targetTokenId !== 'number') {
+        ack?.({ ok: false, error: 'Invalid freeze target' });
+        return;
+      }
+      const res = rooms.freezeToken(socket.id, payload.targetPlayerId, payload.targetTokenId, payload);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:froze', (_pid, game) => ({
+        result: res.result,
+        game,
+      }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on(
+    'game:skip-freeze',
+    (
+      payload: { roomCode?: string; playerId?: string } | null | undefined,
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      const res = rooms.skipFreeze(socket.id, payload ?? undefined);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:froze', (_pid, game) => ({
+        result: res.result,
+        game,
+      }));
+      scheduleRoomTimers(res.room);
+      ack?.({ ok: true });
+    }
+  );
+
+  socket.on(
+    'game:choose-law',
+    (
+      payload: {
+        lawId?: LawId;
+        secondaryLawId?: LawId;
+        roomCode?: string;
+        playerId?: string;
+      } | null | undefined,
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!payload || !payload.lawId) {
+        ack?.({ ok: false, error: 'Invalid law selection' });
+        return;
+      }
+      const res = rooms.chooseLaw(socket.id, payload.lawId, payload.secondaryLawId, payload);
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      emitGameEvent(res.room, 'game:law-chosen', (_pid, game) => ({
+        result: res.result,
+        game,
+      }));
+      scheduleRoomTimers(res.room);
       ack?.({ ok: true });
     }
   );
@@ -381,8 +754,11 @@ io.on('connection', (socket) => {
     const info = rooms.leaveBySocket(socket.id, true);
     if (info) {
       if (info.room) {
-        io.to(info.roomCode).emit('room:updated', info.room);
+        scheduleRoomTimers(info.room);
+        emitRoomUpdated(info.room);
         io.to(info.roomCode).emit('webrtc:peer-left', { playerId: info.removedPlayerId, socketId: socket.id });
+      } else {
+        clearRoomTimer(info.roomCode);
       }
       broadcastRoomList();
     }

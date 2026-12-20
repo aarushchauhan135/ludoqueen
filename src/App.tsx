@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
+import { type DomainIntroThemeId } from '@shared/constants';
 import { createInitialGameState, type PlayerSeed } from '@shared/ludoEngine';
 import type {
   AudioSettings,
@@ -7,6 +8,7 @@ import type {
   ChatMessage,
   EmojiId,
   EmojiReactionEvent,
+  GameModeId,
   GameState,
   PlayerProfile,
   PublicRoomSummary,
@@ -15,8 +17,11 @@ import type {
   TokenShapeId,
 } from '@shared/types';
 import { soundEngine } from '@/audio/soundEngine';
+import { DomainIntroOverlay } from '@/components/DomainIntroOverlay';
+import { unlockDomainAudio } from '@/utils/domainIntroAudio';
 import { ChatDrawer } from '@/components/chat/ChatDrawer';
 import { GameScreen } from '@/components/screens/GameScreen';
+import { HelpModal } from '@/components/screens/HelpModal';
 import { MainMenu } from '@/components/screens/MainMenu';
 import { OfflineSetup } from '@/components/screens/OfflineSetup';
 import { OnlineBrowser } from '@/components/screens/OnlineBrowser';
@@ -74,6 +79,8 @@ export const App: React.FC = () => {
   const [showProfile, setShowProfile] = useState(false);
   const [showThemes, setShowThemes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [helpTab, setHelpTab] = useState<GameModeId | 'basics' | null>(null);
+  const [previewIntroTheme, setPreviewIntroTheme] = useState<DomainIntroThemeId | null>(null);
 
   // Socket & Online State
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -92,6 +99,7 @@ export const App: React.FC = () => {
   const [offlineConfig, setOfflineConfig] = useState<{
     theme: BoardThemeId;
     seeds: PlayerSeed[];
+    gameMode: GameModeId;
   } | null>(null);
   const [offlineInitialGame, setOfflineInitialGame] = useState<GameState | null>(null);
 
@@ -197,6 +205,23 @@ export const App: React.FC = () => {
         prev ? { ...prev, game, status: status ?? prev.status } : prev
       );
     });
+    s.on('game:froze', ({ game }: { game: GameState }) => {
+      setActiveRoom((prev) => (prev ? { ...prev, game } : prev));
+    });
+    s.on('game:law-chosen', ({ game }: { game: GameState }) => {
+      setActiveRoom((prev) => (prev ? { ...prev, game } : prev));
+    });
+    s.on('game:state-sync', ({ game }: { game: GameState }) => {
+      setActiveRoom((prev) => (prev ? { ...prev, game } : prev));
+    });
+    s.on(
+      'game:bluff-resolved',
+      ({ game, status }: { game: GameState; status?: RoomState['status'] }) => {
+        setActiveRoom((prev) =>
+          prev ? { ...prev, game, status: status ?? prev.status } : prev
+        );
+      }
+    );
     s.on('chat:message', (msg: ChatMessage) => {
       setChatMessages((prev) => [...prev.slice(-80), msg]);
       if (!chatOpenRef.current && msg.senderId !== playerId) {
@@ -244,7 +269,7 @@ export const App: React.FC = () => {
   };
 
   // Online Room Actions
-  const handleCreateRoom = (isLocked: boolean) => {
+  const handleCreateRoom = (isLocked: boolean, gameMode: GameModeId = 'classic') => {
     if (!socket) return;
     setOnlineError(null);
     socket.emit(
@@ -256,6 +281,7 @@ export const App: React.FC = () => {
         preferredColor: profile.preferredColor,
         preferredShape: profile.preferredShape,
         preferredTheme: profile.preferredTheme,
+        gameMode,
         isLocked,
         cutSound: audioSettings.customCutSound,
       },
@@ -328,9 +354,14 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleStartOfflineMatch = (theme: BoardThemeId, seeds: PlayerSeed[]) => {
-    setOfflineConfig({ theme, seeds });
-    setOfflineInitialGame(createInitialGameState('offline', theme, seeds));
+  const handleStartOfflineMatch = (
+    theme: BoardThemeId,
+    seeds: PlayerSeed[],
+    gameMode: GameModeId = 'classic'
+  ) => {
+    void unlockDomainAudio();
+    setOfflineConfig({ theme, seeds, gameMode });
+    setOfflineInitialGame(createInitialGameState('offline', theme, seeds, gameMode));
     setActiveRoom(null);
     setScreen('game');
   };
@@ -338,7 +369,12 @@ export const App: React.FC = () => {
   const handleRestartOffline = () => {
     if (!offlineConfig) return;
     setOfflineInitialGame(
-      createInitialGameState('offline', offlineConfig.theme, offlineConfig.seeds)
+      createInitialGameState(
+        'offline',
+        offlineConfig.theme,
+        offlineConfig.seeds,
+        offlineConfig.gameMode
+      )
     );
   };
 
@@ -380,6 +416,7 @@ export const App: React.FC = () => {
         <OfflineSetup
           profile={profile}
           onBack={() => setScreen('menu')}
+          onOpenHelp={(tab) => setHelpTab(tab ?? 'basics')}
           onStartMatch={handleStartOfflineMatch}
         />
       )}
@@ -391,6 +428,7 @@ export const App: React.FC = () => {
           errorMsg={onlineError}
           onClearError={() => setOnlineError(null)}
           onBack={() => setScreen('menu')}
+          onOpenHelp={(tab) => setHelpTab(tab ?? 'basics')}
           onRefresh={() => socket?.emit('rooms:fetch')}
           onCreateRoom={handleCreateRoom}
           onJoinByCode={(code) => joinRoomRequest(code, false, code)}
@@ -408,6 +446,7 @@ export const App: React.FC = () => {
           unreadChat={unreadChat}
           errorMsg={onlineError}
           onLeave={handleLeaveOnlineRoom}
+          onOpenHelp={(tab) => setHelpTab(tab ?? activeRoom.gameMode ?? 'basics')}
           onToggleLock={() =>
             socket?.emit('room:toggle-lock', (res: { ok: boolean; error?: string }) => {
               if (!res.ok) setOnlineError(res.error || 'Could not toggle lock');
@@ -417,6 +456,7 @@ export const App: React.FC = () => {
             color?: TokenColorId;
             shape?: TokenShapeId;
             theme?: BoardThemeId;
+            gameMode?: GameModeId;
           }) => {
             setOnlineError(null);
             socket?.emit(
@@ -427,11 +467,12 @@ export const App: React.FC = () => {
               }
             );
           }}
-          onStartGame={() =>
+          onStartGame={() => {
+            void unlockDomainAudio();
             socket?.emit('room:start', (res: { ok: boolean; error?: string }) => {
               if (!res.ok) setOnlineError(res.error || 'Could not start match');
-            })
-          }
+            });
+          }}
           onOpenChat={handleOpenChat}
         />
       )}
@@ -452,6 +493,7 @@ export const App: React.FC = () => {
             handleAudioChange({ ...audioSettings, bgmEnabled: !audioSettings.bgmEnabled })
           }
           onOpenSettings={() => setShowSettings(true)}
+          onOpenHelp={(tab) => setHelpTab(tab ?? 'basics')}
           onOpenChat={handleOpenChat}
           onSendEmoji={handleSendEmoji}
           onExitGame={handleExitGame}
@@ -473,6 +515,10 @@ export const App: React.FC = () => {
         <ThemesModal
           profile={profile}
           onUpdateProfile={handleSaveProfile}
+          onPreviewIntro={(introTheme) => {
+            void unlockDomainAudio();
+            setPreviewIntroTheme(introTheme);
+          }}
           onClose={() => setShowThemes(false)}
         />
       )}
@@ -481,7 +527,22 @@ export const App: React.FC = () => {
         <SettingsModal
           settings={audioSettings}
           onChange={handleAudioChange}
+          onOpenHelp={() => {
+            setShowSettings(false);
+            setHelpTab('basics');
+          }}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {helpTab !== null && (
+        <HelpModal initialTab={helpTab} onClose={() => setHelpTab(null)} />
+      )}
+
+      {previewIntroTheme && (
+        <DomainIntroOverlay
+          theme={previewIntroTheme}
+          onComplete={() => setPreviewIntroTheme(null)}
         />
       )}
 

@@ -62,6 +62,7 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   bgmVolume: 0.35,
   sfxVolume: 0.85,
   customCutSound: null,
+  domainIntrosEnabled: true,
 };
 
 export function loadAudioSettings(): AudioSettings {
@@ -74,6 +75,8 @@ export function loadAudioSettings(): AudioSettings {
       bgmVolume: typeof parsed.bgmVolume === 'number' ? parsed.bgmVolume : 0.35,
       sfxVolume: typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : 0.85,
       customCutSound: parsed.customCutSound ?? null,
+      domainIntrosEnabled:
+        typeof parsed.domainIntrosEnabled === 'boolean' ? parsed.domainIntrosEnabled : true,
     };
   } catch {
     return DEFAULT_AUDIO_SETTINGS;

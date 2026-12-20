@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Bot, Play, User } from 'lucide-react';
+import { ArrowLeft, Bot, HelpCircle, Play, User } from 'lucide-react';
 import {
   BOARD_THEMES,
   DEFAULT_AVATARS,
+  GAME_MODES,
+  GAME_MODE_MAP,
   TOKEN_COLORS,
   TOKEN_COLOR_MAP,
   TOKEN_SHAPES,
@@ -11,6 +13,7 @@ import {
 } from '@shared/constants';
 import type {
   BoardThemeId,
+  GameModeId,
   PlayerProfile,
   SeatIndex,
   TokenColorId,
@@ -20,12 +23,15 @@ import type { PlayerSeed } from '@shared/ludoEngine';
 import { AvatarGraphic } from '@/utils/avatars';
 import { ColorShapePicker } from '@/components/ui/ColorShapePicker';
 import { GlossyButton } from '@/components/ui/GlossyButton';
+import { ModeIcon } from '@/components/ui/ModeBadge';
 import { Token3D } from '@/components/ui/Token3D';
+import { unlockDomainAudio } from '@/utils/domainIntroAudio';
 
 interface OfflineSetupProps {
   profile: PlayerProfile;
   onBack: () => void;
-  onStartMatch: (theme: BoardThemeId, seeds: PlayerSeed[]) => void;
+  onOpenHelp: (tab?: GameModeId | 'basics') => void;
+  onStartMatch: (theme: BoardThemeId, seeds: PlayerSeed[], gameMode: GameModeId) => void;
 }
 
 interface SlotConfig {
@@ -38,7 +44,12 @@ interface SlotConfig {
 const DEFAULT_COLORS_ORDER: TokenColorId[] = ['red', 'yellow', 'green', 'blue'];
 const DEFAULT_SHAPES_ORDER: TokenShapeId[] = ['crown', 'gem', 'star', 'shield'];
 
-function getAllowedBotCounts(humans: number): number[] {
+const OFFLINE_MODES = GAME_MODES.filter((m) => m.availability === 'both' && m.implemented);
+
+function getAllowedBotCounts(humans: number, gameMode: GameModeId): number[] {
+  if (gameMode === 'tag-team-2v2') {
+    return [4 - humans];
+  }
   if (humans === 1) return [1, 2, 3];
   if (humans === 2) return [0, 1, 2];
   if (humans === 3) return [0, 1];
@@ -48,8 +59,10 @@ function getAllowedBotCounts(humans: number): number[] {
 export const OfflineSetup: React.FC<OfflineSetupProps> = ({
   profile,
   onBack,
+  onOpenHelp,
   onStartMatch,
 }) => {
+  const [gameMode, setGameMode] = useState<GameModeId>('classic');
   const [humanCount, setHumanCount] = useState<number>(1);
   const [botCount, setBotCount] = useState<number>(1);
   const [theme, setTheme] = useState<BoardThemeId>(profile.preferredTheme);
@@ -85,21 +98,36 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
     },
   ]);
 
-  const allowedBots = getAllowedBotCounts(humanCount);
+  const allowedBots = getAllowedBotCounts(humanCount, gameMode);
   const effectiveBotCount = allowedBots.includes(botCount)
     ? botCount
     : allowedBots[0];
   const totalParticipants = humanCount + effectiveBotCount;
+  const isTagTeam = gameMode === 'tag-team-2v2';
+
+  const handleSelectGameMode = (nextMode: GameModeId) => {
+    setGameMode(nextMode);
+    if (nextMode === 'tag-team-2v2') {
+      setBotCount(4 - humanCount);
+    } else {
+      const allowed = getAllowedBotCounts(humanCount, nextMode);
+      if (!allowed.includes(botCount)) {
+        setBotCount(allowed[0]);
+      }
+    }
+  };
 
   const handleSelectHumanCount = (nextHumans: number) => {
     setHumanCount(nextHumans);
-    const allowed = getAllowedBotCounts(nextHumans);
-    if (nextHumans === 1) {
+    const allowed = getAllowedBotCounts(nextHumans, gameMode);
+    if (gameMode === 'tag-team-2v2') {
+      setBotCount(4 - nextHumans);
+    } else if (nextHumans === 1) {
       setBotCount(1); // Default 1 Bot for 1 Human
     } else if (!allowed.includes(botCount)) {
       setBotCount(allowed[0]);
     }
-    if (editingSlot >= nextHumans + (nextHumans === 1 ? 1 : allowed[0])) {
+    if (editingSlot >= nextHumans + (gameMode === 'tag-team-2v2' ? 4 - nextHumans : nextHumans === 1 ? 1 : allowed[0])) {
       setEditingSlot(0);
     }
   };
@@ -148,6 +176,7 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
   };
 
   const handleStart = () => {
+    void unlockDomainAudio();
     const seats: SeatIndex[] = getSeatsForPlayerCount(totalParticipants);
     const seeds: PlayerSeed[] = activeSlots.map((slot, idx) => ({
       id: slot.isBot ? `bot-${idx}` : `local-${idx}`,
@@ -158,8 +187,10 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
       color: slot.color,
       shape: slot.shape,
     }));
-    onStartMatch(theme, seeds);
+    onStartMatch(theme, seeds, gameMode);
   };
+
+  const modeCfg = GAME_MODE_MAP[gameMode];
 
   return (
     <div className="min-h-full w-full max-w-3xl mx-auto px-4 py-4 pt-safe pb-safe flex flex-col gap-4">
@@ -176,6 +207,68 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
           Pass &amp; Play / Vs Bots
         </h1>
         <div className="w-16" />
+      </div>
+
+      {/* Game Mode Selector (4 Offline + Online Modes) */}
+      <div className="royal-panel rounded-3xl p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="block text-xs font-bold uppercase tracking-wider text-amber-300">
+              Select Game Mode
+            </span>
+            <p className="text-[11px] text-indigo-200/80">{modeCfg.tagline}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenHelp(gameMode)}
+            title="Mode Rules & Help"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/60 text-xs font-bold text-amber-200 hover:bg-amber-400/30 transition shrink-0"
+          >
+            <HelpCircle className="w-4 h-4" /> Rules (?)
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {OFFLINE_MODES.map((m) => {
+            const active = gameMode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => handleSelectGameMode(m.id)}
+                className={`p-2.5 rounded-2xl border text-left transition flex flex-col gap-1 ${
+                  active
+                    ? 'border-amber-300 bg-gradient-to-br from-amber-400/25 to-purple-500/20 ring-2 ring-amber-300/65 text-white shadow'
+                    : 'border-white/15 bg-black/30 text-indigo-100 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className="w-7 h-7 rounded-xl flex items-center justify-center border border-white/20"
+                    style={{ backgroundColor: `${m.accentHex}33`, color: m.accentHex }}
+                  >
+                    <ModeIcon icon={m.icon} className="w-4 h-4" />
+                  </span>
+                  {m.strictPlayerCount === 4 && (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/25 text-[9px] font-black text-sky-200">
+                      4P
+                    </span>
+                  )}
+                </div>
+                <div className="font-display font-bold text-xs sm:text-sm leading-tight">
+                  {m.shortName}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        {isTagTeam && (
+          <div className="px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/40 text-[11px] text-sky-100 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>2v2 Tag-Team:</strong> Strictly 4 players — empty slots auto-filled with bots.
+            </span>
+            <span className="font-bold">Team A: P1 + P3 • Team B: P2 + P4</span>
+          </div>
+        )}
       </div>
 
       {/* Human & Bot Count Selectors */}
@@ -277,6 +370,17 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
                   <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-200/90">
                     {slot.isBot ? <Bot className="w-3 h-3 text-sky-300" /> : <User className="w-3 h-3 text-emerald-300" />}
                     {slot.isBot ? 'Bot' : `P${idx + 1}`}
+                    {isTagTeam && (
+                      <span
+                        className={`ml-auto px-1.5 py-0 rounded text-[9px] font-black ${
+                          idx % 2 === 0
+                            ? 'bg-cyan-500/30 text-cyan-100'
+                            : 'bg-amber-500/30 text-amber-100'
+                        }`}
+                      >
+                        T{idx % 2 === 0 ? 'A' : 'B'}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs font-bold text-white truncate">{slot.displayName}</div>
                   <div className="text-[10px] truncate" style={{ color: c.light }}>

@@ -9,6 +9,11 @@ interface Token3DProps {
   size?: number | 'full';
   selectable?: boolean;
   isHopping?: boolean;
+  isFrozen?: boolean;
+  isFreezeTarget?: boolean;
+  hasRevengeMark?: boolean;
+  isShielded?: boolean;
+  hasBountyCrown?: boolean;
   onClick?: () => void;
   badgeText?: string;
 }
@@ -24,6 +29,11 @@ export const Token3D: React.FC<Token3DProps> = ({
   size = 34,
   selectable = false,
   isHopping = false,
+  isFrozen = false,
+  isFreezeTarget = false,
+  hasRevengeMark = false,
+  isShielded = false,
+  hasBountyCrown = false,
   onClick,
   badgeText,
 }) => {
@@ -66,12 +76,45 @@ export const Token3D: React.FC<Token3DProps> = ({
       />
 
       {/* Selectable legal move halo */}
-      {selectable && (
+      {selectable && !isFreezeTarget && (
         <span
           aria-hidden
           className="pointer-events-none absolute -inset-1 rounded-full border-2 border-amber-300 animate-pulse-ring"
           style={{
             boxShadow: `0 0 14px ${cfg.glow}, inset 0 0 8px rgba(255,255,255,0.6)`,
+          }}
+        />
+      )}
+
+      {/* Reverse Cursed Freeze Target Reticle */}
+      {isFreezeTarget && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-cyan-300 animate-ping"
+          style={{
+            boxShadow: '0 0 16px rgba(168,85,247,0.95), inset 0 0 10px rgba(34,211,238,0.85)',
+          }}
+        />
+      )}
+
+      {/* Revenge Mode: Shield Protective Barrier Aura (2 full rounds uncuttable) */}
+      {isShielded && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-1 rounded-full border-2 border-amber-300"
+          style={{
+            boxShadow: '0 0 14px rgba(56,189,248,0.95), inset 0 0 10px rgba(251,191,36,0.75)',
+          }}
+        />
+      )}
+
+      {/* Revenge Mode: Bright-Red Nemesis Revenge Mark */}
+      {hasRevengeMark && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-rose-500 animate-pulse"
+          style={{
+            boxShadow: '0 0 14px rgba(244,63,94,0.95), inset 0 0 6px rgba(255,42,85,0.65)',
           }}
         />
       )}
@@ -289,6 +332,68 @@ export const Token3D: React.FC<Token3DProps> = ({
           </g>
         )}
       </svg>
+
+      {/* Glowing Cursed Chains Overlay (when frozen by Reverse Cursed 0) */}
+      {isFrozen && (
+        <svg
+          viewBox="0 0 64 64"
+          className="pointer-events-none absolute inset-0 z-20 w-full h-full overflow-visible"
+          aria-label="Frozen in cursed chains"
+        >
+          <path
+            d="M8 14 L56 50"
+            stroke="#06B6D4"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            opacity="0.92"
+          />
+          <path
+            d="M8 14 L56 50"
+            stroke="#E0F2FE"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeDasharray="6 4"
+          />
+          <path
+            d="M56 14 L8 50"
+            stroke="#A855F7"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            opacity="0.92"
+          />
+          <path
+            d="M56 14 L8 50"
+            stroke="#F5D0FE"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeDasharray="6 4"
+          />
+          <circle cx="32" cy="32" r="9" fill="#1E1B4B" stroke="#67E8F9" strokeWidth="2.4" />
+          <path d="M29 31 V28 A3 3 0 0 1 35 28 V31" fill="none" stroke="#E0F2FE" strokeWidth="2" />
+          <rect x="27.5" y="31" width="9" height="7" rx="1.5" fill="#A855F7" stroke="#E0F2FE" strokeWidth="1" />
+        </svg>
+      )}
+
+      {/* Board Chaos: Glowing Bounty Crown indicator */}
+      {hasBountyCrown && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-30 text-[11px] leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.95)] animate-bounce"
+        >
+          👑
+        </span>
+      )}
+
+      {/* Revenge Mode: Red Crosshair Dot when marked */}
+      {hasRevengeMark && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -top-1.5 -left-1 z-30 w-3.5 h-3.5 rounded-full bg-rose-600 border border-white flex items-center justify-center text-[8px] font-black text-white shadow"
+          title="Nemesis Revenge Mark"
+        >
+          !
+        </span>
+      )}
 
       {/* Stack count or indicator badge */}
       {badgeText && (

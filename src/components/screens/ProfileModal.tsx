@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Camera, Check, Upload, X } from 'lucide-react';
-import { DEFAULT_AVATARS } from '@shared/constants';
+import { DEFAULT_AVATARS, JJK_AVATARS } from '@shared/constants';
 import type { PlayerProfile } from '@shared/types';
 import { AvatarGraphic } from '@/utils/avatars';
 import { compressAvatarImage } from '@/utils/storage';
@@ -117,6 +117,47 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ profile, onSave, onC
             className="mt-1.5 w-full rounded-xl bg-black/35 border border-amber-400/35 px-3.5 py-2.5 text-sm font-semibold text-white focus:outline-none focus:border-amber-300"
           />
         </label>
+
+        {/* JJK Collection — 9 Hand-Drawn Anime Portrait SVGs */}
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-fuchsia-300">
+              JJK Collection (9 Anime Portraits)
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/50 text-[9px] font-black uppercase tracking-wider text-fuchsia-100">
+              New
+            </span>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            {JJK_AVATARS.map((item) => {
+              const active = avatar === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setAvatar(item.id)}
+                  className={`relative flex flex-col items-center p-1.5 rounded-2xl border transition-all ${
+                    active
+                      ? 'border-cyan-300 bg-cyan-400/20 ring-2 ring-cyan-300/75 shadow-[0_0_16px_rgba(34,211,238,0.45)]'
+                      : 'border-fuchsia-400/25 bg-black/30 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="w-12 h-12 rounded-full overflow-hidden shadow-md">
+                    <AvatarGraphic avatar={item.id} username={item.name} />
+                  </div>
+                  <span className="mt-1 text-[10px] font-bold text-white truncate max-w-full">
+                    {item.name}
+                  </span>
+                  {active && (
+                    <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-cyan-300 text-indigo-950 flex items-center justify-center">
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* 12 Default Illustrated Avatars */}
         <div className="mb-5">

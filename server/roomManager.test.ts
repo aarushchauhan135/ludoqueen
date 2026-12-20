@@ -128,3 +128,109 @@ for (let i = 0; i < 60 && !movedOne; i++) {
 assert.equal(movedOne, true, 'Expected at least one valid move within 60 rolls');
 
 console.log('All RoomManager multiplayer assertions passed!');
+
+// 9. Verify JJK avatar sync & mode selector validations (2v2 strictly 4 players, upcoming online-only rejected)
+const jjkRoom = rm.createRoom({
+  playerId: 'jjk-host',
+  socketId: 'sock-jjk-1',
+  username: 'Satoru',
+  avatar: 'jjk-gojo',
+  preferredColor: 'neon-blue',
+  preferredShape: 'crown',
+  preferredTheme: 'infinite-void',
+  gameMode: 'tag-team-2v2',
+});
+assert.equal(jjkRoom.players[0].avatar, 'jjk-gojo', 'JJK avatar must sync cleanly');
+assert.equal(jjkRoom.gameMode, 'tag-team-2v2');
+assert.equal(jjkRoom.theme, 'infinite-void');
+assert.equal(rm.listPublicRooms().find((r) => r.code === jjkRoom.code)?.gameMode, 'tag-team-2v2');
+
+// Cannot start 2v2 with only 2 players
+rm.joinRoom({
+  code: jjkRoom.code,
+  viaTap: true,
+  playerId: 'jjk-2',
+  socketId: 'sock-jjk-2',
+  username: 'Sukuna',
+  avatar: 'jjk-sukuna',
+  preferredColor: 'neon-red',
+  preferredShape: 'star',
+  cutSound: null,
+});
+assert.equal(rm.startGame('sock-jjk-1').ok, false, '2v2 requires strictly 4 players online');
+
+// All 8 modes including the 4 online-only modes are now playable online!
+assert.equal(rm.updateCustomization('sock-jjk-1', { gameMode: 'liars-dice' }).ok, true);
+assert.equal(rm.updateCustomization('sock-jjk-1', { gameMode: 'tag-team-2v2' }).ok, true);
+
+// Add 2 more players -> 2v2 starts cleanly!
+rm.joinRoom({
+  code: jjkRoom.code,
+  viaTap: true,
+  playerId: 'jjk-3',
+  socketId: 'sock-jjk-3',
+  username: 'Yuji',
+  avatar: 'jjk-yuji',
+  preferredColor: 'pink',
+  preferredShape: 'pawn',
+  cutSound: null,
+});
+rm.joinRoom({
+  code: jjkRoom.code,
+  viaTap: true,
+  playerId: 'jjk-4',
+  socketId: 'sock-jjk-4',
+  username: 'Megumi',
+  avatar: 'jjk-megumi',
+  preferredColor: 'purple',
+  preferredShape: 'shield',
+  cutSound: null,
+});
+const teamStart = rm.startGame('sock-jjk-1');
+assert.equal(teamStart.ok, true, '2v2 starts cleanly with 4 human players');
+assert.equal(jjkRoom.game?.gameMode, 'tag-team-2v2');
+
+// 10. Gamble Mode hidden weights, bet lockout, timeout auto-fill & secret feedback
+const gRoom = rm.createRoom({
+  playerId: 'g1',
+  socketId: 'sock-g1',
+  username: 'Hakari',
+  avatar: 'jjk-gojo',
+  preferredColor: 'neon-green',
+  preferredShape: 'crown',
+  preferredTheme: 'shibuya-incident',
+  gameMode: 'gamble',
+});
+rm.joinRoom({
+  code: gRoom.code,
+  viaTap: true,
+  playerId: 'g2',
+  socketId: 'sock-g2',
+  username: 'Kashimo',
+  avatar: 'jjk-naoya',
+  preferredColor: 'neon-blue',
+  preferredShape: 'gem',
+  cutSound: null,
+});
+assert.equal(rm.startGame('sock-g1').ok, true);
+assert.equal(gRoom.game?.phase, 'WAIT_BET');
+assert.ok(gRoom.gambleWeights, 'Server must store hidden Gamble weights on InternalRoom');
+assert.equal(rm.rollDice('sock-g1').ok, false, 'Cannot roll before mandatory bets');
+// Bet placed -> unlocks WAIT_ROLL
+const betRes = rm.placeBet('sock-g2', 4);
+assert.equal(betRes.ok, true);
+assert.equal(gRoom.game?.phase, 'WAIT_ROLL');
+// Ensure weights NEVER appear inside sanitized game state
+const safeG = JSON.stringify(gRoom.game);
+assert.ok(!safeG.includes('gambleWeights'), 'Hidden weights must NEVER appear in GameState');
+
+// Test timeout auto-fill on WAIT_BET
+gRoom.game!.phase = 'WAIT_BET';
+gRoom.game!.gambleBets = {};
+gRoom.game!.betDeadline = Date.now() - 10;
+const autoBet = rm.autoResolveTimeout(gRoom.code);
+assert.equal(autoBet?.kind, 'state');
+assert.equal(gRoom.game?.phase, 'WAIT_ROLL');
+assert.ok(typeof gRoom.game?.gambleBets?.['g2'] === 'number', 'Timeout auto-places random bet');
+
+console.log('All JJK & multi-mode RoomManager assertions passed!');

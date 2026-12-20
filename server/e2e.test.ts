@@ -172,6 +172,45 @@ async function main() {
     const renegEv = await renegPromise;
     assert.equal(renegEv.fromPlayerId, 'guest-e2e');
 
+    // Verify all 4 Online-Only modes create/switch cleanly, sync Gamble bets & feedback privately, and hide Liar's Dice true roll
+    await new Promise<any>((res) => c1.emit('room:return-lobby', res));
+    for (const mode of ['revenge', 'board-chaos', 'liars-dice', 'gamble']) {
+      const sw: any = await new Promise((res) =>
+        c1.emit('room:update-customization', { gameMode: mode }, res)
+      );
+      assert.equal(sw.ok, true, `Host must be able to switch to ${mode}`);
+    }
+    const gStartEv = new Promise<any>((res) => c1.once('game:started', res));
+    await new Promise<any>((res) => c1.emit('room:start', res));
+    const gStarted = await gStartEv;
+    assert.equal(gStarted.gameMode, 'gamble');
+    assert.equal(gStarted.game.phase, 'WAIT_BET');
+    assert.ok(!('gambleWeights' in gStarted), 'Hidden gambleWeights must never leak');
+
+    const betSync = new Promise<any>((res) => c1.once('game:state-sync', res));
+    const betAck: any = await new Promise((res) => c2.emit('game:place-bet', { guess: 3 }, res));
+    assert.equal(betAck.ok, true);
+    assert.equal((await betSync).game.phase, 'WAIT_ROLL');
+
+    const fbPromise = new Promise<any>((res) => c2.once('gamble:feedback', res));
+    const gRollAck: any = await new Promise((res) => c1.emit('game:roll', {}, res));
+    assert.equal(gRollAck.ok, true);
+    const fb = await fbPromise;
+    assert.ok(fb.kind === 'jackpot' || fb.kind === 'nerf');
+    assert.ok(!/\d+%/.test(fb.message), 'Gamble feedback must not reveal odds percentages');
+
+    // Liar's Dice private roll over real sockets
+    await new Promise<any>((res) => c1.emit('room:return-lobby', res));
+    await new Promise<any>((res) => c1.emit('room:update-customization', { gameMode: 'liars-dice' }, res));
+    await new Promise<any>((res) => c1.emit('room:start', res));
+    const lRoll1 = new Promise<any>((res) => c1.once('game:rolled', res));
+    const lRoll2 = new Promise<any>((res) => c2.once('game:rolled', res));
+    await new Promise<any>((res) => c1.emit('game:roll', {}, res));
+    const [le1, le2] = await Promise.all([lRoll1, lRoll2]);
+    assert.ok(le1.game.diceValue >= 1 && le1.game.diceValue <= 6, 'Roller sees true die');
+    assert.equal(le2.game.diceValue, null, 'Opponent receives null (glowing ? die)');
+    assert.equal(le2.game.hasSecretRoll, true);
+
     c1.disconnect();
     c2.disconnect();
     console.log('Full live Socket.io & HTTP asset E2E test passed!');

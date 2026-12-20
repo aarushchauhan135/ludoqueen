@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Music, Play, RotateCcw, ShieldCheck, Upload, Volume2, VolumeX, X } from 'lucide-react';
+import { HelpCircle, Music, Play, RotateCcw, ShieldCheck, Sparkles, Upload, Volume2, VolumeX, X } from 'lucide-react';
 import type { AudioSettings } from '@shared/types';
 import { soundEngine } from '@/audio/soundEngine';
 import { GlossyButton } from '@/components/ui/GlossyButton';
@@ -8,10 +8,16 @@ import { GlossyButton } from '@/components/ui/GlossyButton';
 interface SettingsModalProps {
   settings: AudioSettings;
   onChange: (next: AudioSettings) => void;
+  onOpenHelp?: () => void;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange, onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings,
+  onChange,
+  onOpenHelp,
+  onClose,
+}) => {
   const [cutError, setCutError] = useState<string | null>(null);
   const [loadingCut, setLoadingCut] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -134,6 +140,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
           </div>
         </div>
 
+        {/* Domain Intro Animations Toggle */}
+        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-fuchsia-950/50 to-indigo-950/70 border border-fuchsia-400/35 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="w-5 h-5 text-fuchsia-300 shrink-0" />
+            <div>
+              <div className="text-sm font-bold text-white">Domain Intro Animations</div>
+              <div className="text-[11px] text-indigo-200/80">
+                Hand-drawn anime intros on JJK board themes (6.5s)
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...settings,
+                domainIntrosEnabled: !(settings.domainIntrosEnabled ?? true),
+              })
+            }
+            className={`px-3.5 py-1.5 rounded-full font-bold text-xs border transition shrink-0 ${
+              (settings.domainIntrosEnabled ?? true)
+                ? 'bg-emerald-500 border-emerald-200 text-white'
+                : 'bg-slate-800 border-white/20 text-slate-300'
+            }`}
+          >
+            {(settings.domainIntrosEnabled ?? true) ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
         {/* Custom Cut / Capture Sound ("Ae Ae Ae Kata") */}
         <div className="p-3.5 rounded-2xl bg-gradient-to-br from-rose-950/60 to-indigo-950/80 border border-amber-400/35 space-y-3">
           <div>
@@ -194,14 +229,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
           <p className="text-[10px] text-indigo-200/70">Max ~6 seconds & 1.8 MB</p>
         </div>
 
-        {/* Authentic Rules Summary */}
-        <div className="p-3 rounded-2xl bg-black/25 border border-white/10 text-[11px] text-indigo-100/85 space-y-1">
-          <div className="flex items-center gap-1.5 font-bold text-amber-300 text-xs">
-            <ShieldCheck className="w-4 h-4" /> Official Ludo Queen Rules
+        {/* Help & All 8 Game Modes Guide */}
+        <div className="p-3 rounded-2xl bg-black/25 border border-white/10 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-bold text-amber-300 text-xs">
+              <ShieldCheck className="w-4 h-4" /> Rules &amp; Game Modes Guide
+            </div>
+            {onOpenHelp && (
+              <button
+                type="button"
+                onClick={onOpenHelp}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400 text-indigo-950 text-[11px] font-extrabold hover:bg-amber-300 transition"
+              >
+                <HelpCircle className="w-3.5 h-3.5" /> Open Help (?)
+              </button>
+            )}
           </div>
-          <p>• Roll 6 to exit base + bonus roll (3 consecutive 6s forfeit turn).</p>
-          <p>• Cutting an opponent sends them back to base + grants a bonus roll.</p>
-          <p>• 8 Star &amp; Start squares are Safe Zones; exact roll required to finish.</p>
+          <div className="text-[11px] text-indigo-100/85 space-y-0.5">
+            <p>• Classic, Reverse Cursed (-6..+6), 2v2 Tag-Team &amp; Culling Mode playable now.</p>
+            <p>• Tap Help to inspect all 8 modes, voice chat, emojis &amp; custom cut audio.</p>
+          </div>
         </div>
 
         <GlossyButton variant="gold" size="lg" className="w-full" onClick={onClose}>

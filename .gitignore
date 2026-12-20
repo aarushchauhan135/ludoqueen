@@ -12,3 +12,9 @@ dist/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Android signing secrets & APK builds
+*.jks
+*.keystore
+keystore.properties
+*.apk
