@@ -406,7 +406,7 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-b from-[#271158] via-[#170938] to-[#0b041c] text-white overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full max-w-[100vw] bg-gradient-to-b from-[#271158] via-[#170938] to-[#0b041c] text-white overflow-x-hidden">
       {screen === 'menu' && (
         <MainMenu
           profile={profile}
@@ -503,6 +503,7 @@ export const App: React.FC = () => {
           onToggleBgm={() =>
             handleAudioChange({ ...audioSettings, bgmEnabled: !audioSettings.bgmEnabled })
           }
+          onUpdateAudioSettings={handleAudioChange}
           onOpenSettings={() => setShowSettings(true)}
           onOpenHelp={(tab) => setHelpTab(tab ?? 'basics')}
           onOpenChat={handleOpenChat}

@@ -89,12 +89,28 @@ async function main() {
     assert.equal(joined.ok, true);
     assert.equal(joined.room.players.length, 2);
 
-    // Emoji reaction broadcast check
+    // Emoji reaction broadcast check (default + expanded catalog + invalid rejected)
     const emojiPromise = new Promise<any>((res) => c2.once('emoji:reaction', res));
     c1.emit('emoji:send', { emoji: 'revenge' });
     const emojiEv = await emojiPromise;
     assert.equal(emojiEv.emoji, 'revenge');
     assert.equal(emojiEv.senderId, 'host-e2e');
+
+    const expandedEmojiPromise = new Promise<any>((res) => c2.once('emoji:reaction', res));
+    c1.emit('emoji:send', { emoji: 'skull' });
+    const expandedEmojiEv = await expandedEmojiPromise;
+    assert.equal(expandedEmojiEv.emoji, 'skull');
+    assert.equal(expandedEmojiEv.senderId, 'host-e2e');
+
+    let badEmojiReceived = false;
+    const badListener = () => {
+      badEmojiReceived = true;
+    };
+    c2.once('emoji:reaction', badListener);
+    c1.emit('emoji:send', { emoji: 'not-a-real-emoji' });
+    await new Promise((r) => setTimeout(r, 80));
+    c2.off('emoji:reaction', badListener);
+    assert.equal(badEmojiReceived, false, 'Invalid emoji IDs must not be broadcast');
 
     // Text chat broadcast check
     const chatPromise = new Promise<any>((res) => c1.once('chat:message', res));

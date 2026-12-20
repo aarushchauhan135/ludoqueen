@@ -3,6 +3,7 @@ import type {
   BoardThemeId,
   CullingTaskDef,
   CullingTaskId,
+  EmojiCategory,
   EmojiConfig,
   EmojiId,
   GameModeConfig,
@@ -427,17 +428,181 @@ export function isDomainIntroTheme(theme: BoardThemeId | null | undefined): them
   return Boolean(theme && DOMAIN_INTRO_THEMES.has(theme));
 }
 
-export const EMOJI_REACTIONS: EmojiConfig[] = [
-  { id: 'laugh', char: '😂', label: 'Laugh', accent: '#FACC15' },
-  { id: 'cry', char: '😭', label: 'Cry', accent: '#38BDF8' },
-  { id: 'angry', char: '😡', label: 'Angry', accent: '#EF4444' },
-  { id: 'revenge', char: '😈', label: 'Revenge', accent: '#C026D3' },
-  { id: 'heart', char: '❤️', label: 'Heart', accent: '#FB7185' },
+export const DEFAULT_QUICK_EMOJI_IDS: readonly EmojiId[] = [
+  'laugh',
+  'cry',
+  'angry',
+  'revenge',
+  'heart',
 ];
 
-export const EMOJI_MAP: Record<EmojiId, EmojiConfig> = Object.fromEntries(
+export const EMOJI_CATEGORIES: ReadonlyArray<{
+  id: EmojiCategory;
+  label: string;
+  icon: string;
+}> = [
+  { id: 'expressions', label: 'Faces', icon: '😂' },
+  { id: 'gestures', label: 'Gestures', icon: '👏' },
+  { id: 'extras', label: 'Game & Hype', icon: '🔥' },
+];
+
+export const EMOJI_REACTIONS: EmojiConfig[] = [
+  // Expressions & Faces (58 — includes default laugh, cry, angry, revenge)
+  { id: 'laugh', char: '😂', label: 'Laugh', accent: '#FACC15', category: 'expressions' },
+  { id: 'rofl', char: '🤣', label: 'ROFL', accent: '#FACC15', category: 'expressions' },
+  { id: 'cry', char: '😭', label: 'Cry', accent: '#38BDF8', category: 'expressions' },
+  { id: 'angry', char: '😡', label: 'Angry', accent: '#EF4444', category: 'expressions' },
+  { id: 'cursing', char: '🤬', label: 'Rage', accent: '#DC2626', category: 'expressions' },
+  { id: 'revenge', char: '😈', label: 'Revenge', accent: '#C026D3', category: 'expressions' },
+  { id: 'imp', char: '👿', label: 'Devil', accent: '#9333EA', category: 'expressions' },
+  { id: 'smirk', char: '😏', label: 'Smirk', accent: '#F59E0B', category: 'expressions' },
+  { id: 'unamused', char: '😒', label: 'Unamused', accent: '#94A3B8', category: 'expressions' },
+  { id: 'eyeroll', char: '🙄', label: 'Eye Roll', accent: '#94A3B8', category: 'expressions' },
+  { id: 'grimace', char: '😬', label: 'Grimace', accent: '#FBBF24', category: 'expressions' },
+  { id: 'open-mouth', char: '😮', label: 'Whoa', accent: '#38BDF8', category: 'expressions' },
+  { id: 'astonished', char: '😲', label: 'Shocked', accent: '#F59E0B', category: 'expressions' },
+  { id: 'scream', char: '😱', label: 'Panic', accent: '#60A5FA', category: 'expressions' },
+  { id: 'mind-blown', char: '🤯', label: 'Mind Blown', accent: '#FB923C', category: 'expressions' },
+  { id: 'cold', char: '🥶', label: 'Cold', accent: '#22D3EE', category: 'expressions' },
+  { id: 'hot', char: '🥵', label: 'Sweating', accent: '#F97316', category: 'expressions' },
+  { id: 'nauseated', char: '🤢', label: 'Sick', accent: '#84CC16', category: 'expressions' },
+  { id: 'vomit', char: '🤮', label: 'Barf', accent: '#22C55E', category: 'expressions' },
+  { id: 'dizzy', char: '😵‍💫', label: 'Dizzy', accent: '#A855F7', category: 'expressions' },
+  { id: 'sleep', char: '😴', label: 'Sleepy', accent: '#818CF8', category: 'expressions' },
+  { id: 'yawn', char: '🥱', label: 'Bored', accent: '#94A3B8', category: 'expressions' },
+  { id: 'shush', char: '🤫', label: 'Shush', accent: '#FBBF24', category: 'expressions' },
+  { id: 'zipper', char: '🤐', label: 'Silent', accent: '#94A3B8', category: 'expressions' },
+  { id: 'lying', char: '🤥', label: 'Bluff', accent: '#F59E0B', category: 'expressions' },
+  { id: 'clown', char: '🤡', label: 'Clown', accent: '#F43F5E', category: 'expressions' },
+  { id: 'skull', char: '💀', label: 'Dead', accent: '#E2E8F0', category: 'expressions' },
+  { id: 'skull-bones', char: '☠️', label: 'Eliminated', accent: '#CBD5E1', category: 'expressions' },
+  { id: 'ghost', char: '👻', label: 'Ghost', accent: '#E0F2FE', category: 'expressions' },
+  { id: 'nerd', char: '🤓', label: 'Genius', accent: '#38BDF8', category: 'expressions' },
+  { id: 'cool', char: '😎', label: 'Cool', accent: '#FACC15', category: 'expressions' },
+  { id: 'party', char: '🥳', label: 'Party', accent: '#E879F9', category: 'expressions' },
+  { id: 'star-struck', char: '🤩', label: 'Hype', accent: '#FACC15', category: 'expressions' },
+  { id: 'heart-eyes', char: '😍', label: 'Love It', accent: '#FB7185', category: 'expressions' },
+  { id: 'kiss-wink', char: '😘', label: 'Kiss', accent: '#F472B6', category: 'expressions' },
+  { id: 'kiss', char: '😗', label: 'Smooch', accent: '#F472B6', category: 'expressions' },
+  { id: 'kiss-smile', char: '😙', label: 'Sweet', accent: '#FBBF24', category: 'expressions' },
+  { id: 'kiss-closed', char: '😚', label: 'Cute', accent: '#FB7185', category: 'expressions' },
+  { id: 'pleading', char: '🥺', label: 'Please', accent: '#FBBF24', category: 'expressions' },
+  { id: 'tear-smile', char: '🥲', label: 'Fine', accent: '#38BDF8', category: 'expressions' },
+  { id: 'sweat-smile', char: '😅', label: 'Phew', accent: '#38BDF8', category: 'expressions' },
+  { id: 'melting', char: '🫠', label: 'Melting', accent: '#FDE047', category: 'expressions' },
+  { id: 'salute', char: '🫡', label: 'Respect', accent: '#4ADE80', category: 'expressions' },
+  { id: 'thinking', char: '🤔', label: 'Hmm', accent: '#FBBF24', category: 'expressions' },
+  { id: 'raised-brow', char: '🤨', label: 'Sus', accent: '#F59E0B', category: 'expressions' },
+  { id: 'triumph', char: '😤', label: 'Hmph', accent: '#FB923C', category: 'expressions' },
+  { id: 'mad', char: '😠', label: 'Mad', accent: '#EF4444', category: 'expressions' },
+  { id: 'weary', char: '😩', label: 'Ugh', accent: '#F59E0B', category: 'expressions' },
+  { id: 'tired', char: '😫', label: 'Pain', accent: '#FB7185', category: 'expressions' },
+  { id: 'persevere', char: '😣', label: 'Tense', accent: '#F97316', category: 'expressions' },
+  { id: 'confounded', char: '😖', label: 'Nooo', accent: '#EF4444', category: 'expressions' },
+  { id: 'relieved', char: '😌', label: 'Chill', accent: '#34D399', category: 'expressions' },
+  { id: 'angel', char: '😇', label: 'Innocent', accent: '#FDE047', category: 'expressions' },
+  { id: 'cowboy', char: '🤠', label: 'Yeehaw', accent: '#F59E0B', category: 'expressions' },
+  { id: 'money-mouth', char: '🤑', label: 'Rich', accent: '#22C55E', category: 'expressions' },
+  { id: 'hurt', char: '🤕', label: 'Ouch', accent: '#FB7185', category: 'expressions' },
+  { id: 'fever', char: '🤒', label: 'Rattled', accent: '#F87171', category: 'expressions' },
+  { id: 'sneeze', char: '🤧', label: 'Bless', accent: '#67E8F9', category: 'expressions' },
+
+  // Gestures & Reactions (24)
+  { id: 'clap', char: '👏', label: 'Clap', accent: '#FACC15', category: 'gestures' },
+  { id: 'raised-hands', char: '🙌', label: 'Yes!', accent: '#FBBF24', category: 'gestures' },
+  { id: 'thumbs-up', char: '👍', label: 'Nice', accent: '#34D399', category: 'gestures' },
+  { id: 'thumbs-down', char: '👎', label: 'Boo', accent: '#F43F5E', category: 'gestures' },
+  { id: 'fist-bump', char: '👊', label: 'Boom', accent: '#F97316', category: 'gestures' },
+  { id: 'peace', char: '✌️', label: 'Peace', accent: '#38BDF8', category: 'gestures' },
+  { id: 'fingers-crossed', char: '🤞', label: 'Luck', accent: '#FDE047', category: 'gestures' },
+  { id: 'love-you', char: '🤟', label: 'Rock On', accent: '#E879F9', category: 'gestures' },
+  { id: 'ok-hand', char: '👌', label: 'Perfect', accent: '#4ADE80', category: 'gestures' },
+  { id: 'pinched', char: '🤌', label: 'Chef Kiss', accent: '#FBBF24', category: 'gestures' },
+  { id: 'handshake', char: '🤝', label: 'GG', accent: '#38BDF8', category: 'gestures' },
+  { id: 'pray', char: '🙏', label: 'Pray', accent: '#FDE047', category: 'gestures' },
+  { id: 'muscle', char: '💪', label: 'Flex', accent: '#F59E0B', category: 'gestures' },
+  { id: 'eyes', char: '👀', label: 'Watching', accent: '#E2E8F0', category: 'gestures' },
+  { id: 'heart-hands', char: '🫶', label: 'Respect', accent: '#FB7185', category: 'gestures' },
+  { id: 'facepalm', char: '🤦‍♂️', label: 'Facepalm', accent: '#F97316', category: 'gestures' },
+  { id: 'shrug', char: '🤷‍♂️', label: 'Shrug', accent: '#94A3B8', category: 'gestures' },
+  { id: 'no-good', char: '🙅‍♂️', label: 'Nope', accent: '#EF4444', category: 'gestures' },
+  { id: 'raising-hand', char: '🙋‍♂️', label: 'Me Next', accent: '#38BDF8', category: 'gestures' },
+  { id: 'kiss-mark', char: '💋', label: 'Kiss Mark', accent: '#F43F5E', category: 'gestures' },
+  { id: 'salt', char: '🧂', label: 'Salty', accent: '#E2E8F0', category: 'gestures' },
+  { id: 'red-flag', char: '🚩', label: 'Red Flag', accent: '#EF4444', category: 'gestures' },
+  { id: 'headstone', char: '🪦', label: 'RIP', accent: '#94A3B8', category: 'gestures' },
+  { id: 'masks', char: '🎭', label: 'Drama', accent: '#C084FC', category: 'gestures' },
+
+  // Game & Hype Extras (27 — includes default heart)
+  { id: 'heart', char: '❤️', label: 'Heart', accent: '#FB7185', category: 'extras' },
+  { id: 'fire', char: '🔥', label: 'Fire', accent: '#F97316', category: 'extras' },
+  { id: 'collision', char: '💥', label: 'Bang!', accent: '#F43F5E', category: 'extras' },
+  { id: 'zap', char: '⚡', label: 'Lightning', accent: '#FDE047', category: 'extras' },
+  { id: 'crown', char: '👑', label: 'Crown', accent: '#FACC15', category: 'extras' },
+  { id: 'trophy', char: '🏆', label: 'Trophy', accent: '#FBBF24', category: 'extras' },
+  { id: 'target', char: '🎯', label: 'Sniped', accent: '#EF4444', category: 'extras' },
+  { id: 'dice', char: '🎲', label: 'Roll', accent: '#E2E8F0', category: 'extras' },
+  { id: 'bomb', char: '💣', label: 'Bomb', accent: '#FB7185', category: 'extras' },
+  { id: 'swords', char: '⚔️', label: 'Duel', accent: '#CBD5E1', category: 'extras' },
+  { id: 'shield', char: '🛡️', label: 'Shield', accent: '#38BDF8', category: 'extras' },
+  { id: 'gem', char: '💎', label: 'Diamond', accent: '#22D3EE', category: 'extras' },
+  { id: 'rocket', char: '🚀', label: 'Rocket', accent: '#FB923C', category: 'extras' },
+  { id: 'tada', char: '🎉', label: 'Celebrate', accent: '#E879F9', category: 'extras' },
+  { id: 'hundred', char: '💯', label: '100', accent: '#EF4444', category: 'extras' },
+  { id: 'sparkles', char: '✨', label: 'Sparkles', accent: '#FDE047', category: 'extras' },
+  { id: 'broken-heart', char: '💔', label: 'Heartbreak', accent: '#F43F5E', category: 'extras' },
+  { id: 'heart-fire', char: '❤️‍🔥', label: 'Burn', accent: '#F97316', category: 'extras' },
+  { id: 'ice', char: '🧊', label: 'Icy', accent: '#67E8F9', category: 'extras' },
+  { id: 'tornado', char: '🌪️', label: 'Chaos', accent: '#94A3B8', category: 'extras' },
+  { id: 'clover', char: '🍀', label: 'Lucky', accent: '#22C55E', category: 'extras' },
+  { id: 'snake', char: '🐍', label: 'Snake', accent: '#4ADE80', category: 'extras' },
+  { id: 'goat', char: '🐐', label: 'GOAT', accent: '#FDE047', category: 'extras' },
+  { id: 'fox', char: '🦊', label: 'Sly', accent: '#FB923C', category: 'extras' },
+  { id: 'dragon', char: '🐉', label: 'Dragon', accent: '#34D399', category: 'extras' },
+  { id: 'pizza', char: '🍕', label: 'Pizza', accent: '#FBBF24', category: 'extras' },
+  { id: 'coffee', char: '☕', label: 'Coffee', accent: '#C87D4B', category: 'extras' },
+];
+
+export const EMOJI_MAP: Record<string, EmojiConfig> = Object.fromEntries(
   EMOJI_REACTIONS.map((e) => [e.id, e])
-) as Record<EmojiId, EmojiConfig>;
+);
+
+export function isValidEmojiId(id: unknown): id is EmojiId {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(EMOJI_MAP, id);
+}
+
+/**
+ * Guarantees strictly 5 unique valid emoji IDs, preserving valid entries in order
+ * and filling any missing/invalid/duplicate slots from defaults.
+ */
+export function normalizeQuickEmojis(ids: unknown): EmojiId[] {
+  const result: EmojiId[] = [];
+  const seen = new Set<EmojiId>();
+  if (Array.isArray(ids)) {
+    for (const raw of ids) {
+      if (isValidEmojiId(raw) && !seen.has(raw)) {
+        result.push(raw);
+        seen.add(raw);
+        if (result.length === 5) return result;
+      }
+    }
+  }
+  for (const fallback of DEFAULT_QUICK_EMOJI_IDS) {
+    if (!seen.has(fallback)) {
+      result.push(fallback);
+      seen.add(fallback);
+      if (result.length === 5) return result;
+    }
+  }
+  for (const entry of EMOJI_REACTIONS) {
+    if (!seen.has(entry.id)) {
+      result.push(entry.id);
+      seen.add(entry.id);
+      if (result.length === 5) return result;
+    }
+  }
+  return result;
+}
 
 export interface DefaultAvatarMeta {
   id: string;

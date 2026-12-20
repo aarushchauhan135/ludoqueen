@@ -5,6 +5,7 @@ import {
   CULLING_TASKS,
   CURSED_RUNE_TRACK_INDICES,
   DEFAULT_AVATARS,
+  DEFAULT_QUICK_EMOJI_IDS,
   EMOJI_REACTIONS,
   GAME_MODES,
   HOME_STRETCH_COORDS,
@@ -13,7 +14,9 @@ import {
   SAFE_TRACK_INDICES,
   TOKEN_COLORS,
   TOKEN_SHAPES,
+  isValidEmojiId,
   isValidTokenColorId,
+  normalizeQuickEmojis,
   normalizeTokenColor,
 } from './constants';
 import {
@@ -58,7 +61,14 @@ assert.equal(normalizeTokenColor('__proto__'), 'red', 'Prototype keys must fall 
 assert.equal(normalizeTokenColor(undefined), 'red', 'Undefined color must fall back safely');
 assert.equal(TOKEN_SHAPES.length, 5, 'Expected 5 token shapes');
 assert.equal(BOARD_THEMES.length, 8, 'Expected 8 board themes (5 royal + 3 JJK)');
-assert.equal(EMOJI_REACTIONS.length, 5, 'Expected 5 emoji reactions');
+assert.ok(EMOJI_REACTIONS.length >= 85, `Expected 85+ emoji reactions, got ${EMOJI_REACTIONS.length}`);
+assert.equal(new Set(EMOJI_REACTIONS.map((e) => e.id)).size, EMOJI_REACTIONS.length, 'Emoji IDs must be unique');
+assert.equal(new Set(EMOJI_REACTIONS.map((e) => e.char)).size, EMOJI_REACTIONS.length, 'Emoji chars must be unique');
+assert.deepEqual(DEFAULT_QUICK_EMOJI_IDS, ['laugh', 'cry', 'angry', 'revenge', 'heart']);
+assert.equal(isValidEmojiId('skull'), true);
+assert.equal(isValidEmojiId('fire'), true);
+assert.equal(isValidEmojiId('__proto__'), false);
+assert.deepEqual(normalizeQuickEmojis(['skull', 'skull', 'bogus']), ['skull', 'laugh', 'cry', 'angry', 'revenge']);
 assert.ok(DEFAULT_AVATARS.length >= 10, 'Expected at least 10 default avatars');
 assert.equal(JJK_AVATARS.length, 9, 'Expected 9 JJK character avatars');
 assert.equal(GAME_MODES.length, 8, 'Expected 8 game modes registered');

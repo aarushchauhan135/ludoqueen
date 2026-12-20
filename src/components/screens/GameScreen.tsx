@@ -11,10 +11,10 @@ import {
   Flame,
   HelpCircle,
   Lock,
-  Menu,
   MessageCircle,
   Mic,
   MicOff,
+  MoreHorizontal,
   Music,
   RotateCcw,
   ScrollText,
@@ -33,7 +33,6 @@ import {
   BOARD_THEME_MAP,
   CULLING_LAW_MAP,
   CULLING_TASK_MAP,
-  EMOJI_REACTIONS,
   isDomainIntroTheme,
   OUTER_TRACK_COORDS,
   REVENGE_CARD_MAP,
@@ -86,6 +85,7 @@ import { LudoBoard, type CutBurstEffect, type HopOverride } from '@/components/b
 import { DomainIntroOverlay } from '@/components/DomainIntroOverlay';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { Dice3D } from '@/components/ui/Dice3D';
+import { EmojiReactionBar } from '@/components/ui/EmojiReactionBar';
 import { GlossyButton } from '@/components/ui/GlossyButton';
 import { ModeBadge } from '@/components/ui/ModeBadge';
 import { Token3D } from '@/components/ui/Token3D';
@@ -101,6 +101,7 @@ interface GameScreenProps {
   unreadChat: number;
   incomingEmoji: EmojiReactionEvent | null;
   onToggleBgm: () => void;
+  onUpdateAudioSettings: (next: AudioSettings) => void;
   onOpenSettings: () => void;
   onOpenHelp: (tab?: GameModeId | 'basics') => void;
   onOpenChat: () => void;
@@ -138,6 +139,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   unreadChat,
   incomingEmoji,
   onToggleBgm,
+  onUpdateAudioSettings,
   onOpenSettings,
   onOpenHelp,
   onOpenChat,
@@ -161,7 +163,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [actionBanner, setActionBanner] = useState<ActionBannerEvent | null>(null);
   const [screenShaking, setScreenShaking] = useState(false);
   const [showLawsModal, setShowLawsModal] = useState(false);
-  const [showPauseMenu, setShowPauseMenu] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const lastSfxVolumeRef = useRef<number>(audioSettings.sfxVolume > 0 ? audioSettings.sfxVolume : 0.85);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   // Revenge Mode local card targeting
   const [activeCardTarget, setActiveCardTarget] = useState<{
@@ -333,7 +337,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       setRollingSeat(null);
       setLawBanner(null);
       setShowLawsModal(false);
-      setShowPauseMenu(false);
+      setShowMoreMenu(false);
       offlineBusyRef.current = false;
       if (introPlayedOfflineRef.current !== initialOfflineGame) {
         introPlayedOfflineRef.current = initialOfflineGame;
@@ -1394,6 +1398,58 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   };
 
+  // Remember latest non-zero SFX volume so muting/unmuting game audio restores it cleanly
+  useEffect(() => {
+    if (audioSettings.sfxVolume > 0) {
+      lastSfxVolumeRef.current = audioSettings.sfxVolume;
+    }
+  }, [audioSettings.sfxVolume]);
+
+  // Close the 3-dot dropdown on outside tap or Escape
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMoreMenu(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showMoreMenu]);
+
+  const isSfxMuted = audioSettings.sfxVolume <= 0;
+  const isGameSoundMuted = !audioSettings.bgmEnabled && isSfxMuted;
+
+  const handleToggleSfx = () => {
+    onUpdateAudioSettings({
+      ...audioSettings,
+      sfxVolume: isSfxMuted ? lastSfxVolumeRef.current : 0,
+    });
+  };
+
+  const handleToggleGameSound = () => {
+    if (isGameSoundMuted) {
+      onUpdateAudioSettings({
+        ...audioSettings,
+        bgmEnabled: true,
+        sfxVolume: lastSfxVolumeRef.current,
+      });
+    } else {
+      onUpdateAudioSettings({
+        ...audioSettings,
+        bgmEnabled: false,
+        sfxVolume: 0,
+      });
+    }
+  };
+
   // Online-Only Mode Action Handlers
   const handlePlaceBet = (guess: number) => {
     if (!socket || !canSelfBet) return;
@@ -1590,9 +1646,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const task = isCulling ? p.cullingTask : undefined;
     const taskDef = task ? CULLING_TASK_MAP[task.id] : undefined;
 
+    const isLeftPod = seat === 0 || seat === 1;
     return (
       <div
-        className={`relative rounded-2xl px-2.5 py-2 border transition-all flex flex-col gap-1.5 ${
+        className={`relative min-w-0 rounded-2xl px-1.5 sm:px-2.5 py-1 sm:py-2 border transition-all flex flex-col gap-1 ${
           isTurn || isRollingThisSeat
             ? 'royal-panel border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
             : 'bg-black/35 border-white/15'
@@ -1607,9 +1664,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.85 }}
               transition={{ type: 'spring', stiffness: 460, damping: 24 }}
-              className={`pointer-events-none absolute right-2 z-30 px-2.5 py-0.5 rounded-full text-[11px] font-display font-bold shadow-lg border whitespace-nowrap ${
+              className={`pointer-events-none absolute z-30 max-w-[calc(100%-8px)] truncate px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-display font-bold shadow-lg border whitespace-nowrap ${
                 isTopPod ? '-bottom-3' : '-top-3'
-              } ${
+              } ${isLeftPod ? 'left-1' : 'right-1'} ${
                 seatRollCallout.runeFlipped
                   ? 'bg-gradient-to-r from-fuchsia-600 to-purple-800 text-white border-fuchsia-200'
                   : seatRollCallout.isReverse && seatRollCallout.value < 0
@@ -1630,8 +1687,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           )}
         </AnimatePresence>
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             <AvatarBadge
               avatar={p.avatar}
               username={p.username}
@@ -1642,8 +1699,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               isMuted={muted}
               activeEmoji={activeEmojis[p.id] ?? null}
             />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1 min-w-0">
                 {p.isBot && <Bot className="w-3 h-3 text-sky-300 shrink-0" />}
                 {isTagTeam && (
                   <span
@@ -1656,7 +1713,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     T{getTeamId(seat) === 0 ? 'A' : 'B'}
                   </span>
                 )}
-                <span className="font-display font-bold text-xs sm:text-sm text-white truncate max-w-[76px] sm:max-w-[112px]">
+                <span className="font-display font-bold text-xs sm:text-sm text-white truncate min-w-0">
                   {p.username}
                 </span>
               </div>
@@ -1754,14 +1811,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   p.id !== selfPlayerId
                 }
                 onRoll={handleRollAction}
-                size={44}
+                size={38}
               />
             ) : (
               <div
-                className="w-9 h-9 rounded-xl bg-black/25 border flex items-center justify-center"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-black/25 border flex items-center justify-center"
                 style={{ borderColor: `${colorCfg.primary}66` }}
               >
-                <Token3D color={p.color} shape={p.shape} size={24} />
+                <Token3D color={p.color} shape={p.shape} size={22} />
               </div>
             )}
           </div>
@@ -1786,156 +1843,372 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   };
 
   const isHostOnline = Boolean(room?.players.find((p) => p.id === selfPlayerId)?.isHost);
+  const isMicLive = mode === 'online' && !voice.isMuted && voice.status === 'connected';
+  const isMicConnecting = mode === 'online' && voice.status === 'connecting';
 
   return (
     <motion.div
+      data-game-screen
       animate={screenShaking ? { x: [0, -8, 8, -6, 6, -3, 3, 0] } : { x: 0 }}
       transition={{ duration: 0.42 }}
-      className={`min-h-full w-full bg-gradient-to-b ${theme.outerBg} px-2.5 sm:px-4 py-2 pt-safe pb-safe flex flex-col items-center justify-between gap-2`}
+      className={`min-h-[100dvh] w-full max-w-[100vw] overflow-x-hidden bg-gradient-to-b ${theme.outerBg} pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] py-1.5 sm:py-2 pt-safe pb-safe flex flex-col items-center gap-1 sm:gap-2`}
     >
-      {/* Top HUD Bar */}
-      <div className="w-full max-w-3xl flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* Mobile-First Top HUD Bar: Clean Left (Back + Mode) & Right (••• Dropdown Menu) */}
+      <div className="relative z-40 w-full max-w-[540px] flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onExitGame}
             className="w-9 h-9 rounded-xl royal-panel flex items-center justify-center text-amber-200 hover:text-white shrink-0"
             title="Exit Match"
+            aria-label="Exit Match"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <ModeBadge modeId={gameMode} compact className="shrink-0" />
-          <div className="hidden sm:block px-2.5 py-1.5 rounded-xl royal-panel text-xs font-bold text-amber-100 truncate max-w-[160px]">
+          <div className="hidden sm:block px-2.5 py-1 rounded-xl royal-panel text-xs font-bold text-amber-100 truncate max-w-[200px]">
             {mode === 'online' ? `${room?.name} (${room?.code})` : 'Offline'}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {/* Culling Mode HUD Laws Button */}
-          {isCulling && (
-            <button
-              type="button"
-              onClick={() => setShowLawsModal(true)}
-              className="h-9 px-2.5 rounded-xl bg-rose-600/35 border border-rose-300/70 text-[11px] font-bold text-rose-100 flex items-center gap-1 hover:bg-rose-600/50 transition shrink-0"
-              title="Inspect Active Laws"
-            >
-              <ScrollText className="w-3.5 h-3.5" />
-              <span>Laws {activeLaws.length}/5</span>
-            </button>
-          )}
-
-          {/* Quick BGM Toggle */}
+        {/* Sleek 3-Dot In-Game Menu Button with Live Indicator Dots */}
+        <div ref={moreMenuRef} className="relative shrink-0">
           <button
             type="button"
-            onClick={onToggleBgm}
-            title={audioSettings.bgmEnabled ? 'Mute Music' : 'Play Music'}
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-              audioSettings.bgmEnabled
-                ? 'royal-panel text-amber-300'
-                : 'bg-black/40 border-white/15 text-slate-400'
+            onClick={() => setShowMoreMenu((prev) => !prev)}
+            aria-expanded={showMoreMenu}
+            aria-haspopup="menu"
+            aria-label="Open in-game menu"
+            data-testid="more-menu-button"
+            className={`relative w-10 h-9 rounded-xl border flex items-center justify-center transition ${
+              showMoreMenu
+                ? 'bg-amber-400/25 border-amber-300 text-amber-100 ring-2 ring-amber-300/60'
+                : 'royal-panel text-amber-200 hover:text-white'
             }`}
           >
-            <Music className="w-4 h-4" />
-          </button>
-
-          {mode === 'online' && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  void voice.toggleMute();
-                  if (voice.micError) showToast(voice.micError);
-                }}
-                title={
-                  voice.micError
-                    ? `Mic Error: ${voice.micError}`
-                    : `${voice.statusLabel}${voice.isRelayMode ? ' (Relay)' : ''}`
-                }
-                className={`h-9 px-2 sm:px-2.5 rounded-xl border flex items-center gap-1 text-[10px] sm:text-[11px] font-bold shrink-0 ${
-                  voice.status === 'mic-denied'
-                    ? 'bg-amber-500/25 border-amber-400/70 text-amber-100'
-                    : voice.status === 'connecting'
-                      ? 'bg-sky-500/25 border-sky-300/70 text-sky-100 animate-pulse'
-                      : voice.status === 'connected'
-                        ? 'bg-emerald-500/25 border-emerald-300 text-emerald-100'
-                        : 'bg-rose-500/25 border-rose-400/60 text-rose-100'
+            <MoreHorizontal className="w-5 h-5" />
+            {/* Unread Chat Indicator Dot / Badge */}
+            {unreadChat > 0 && (
+              <span
+                data-testid="unread-chat-dot"
+                title={`${unreadChat} unread message${unreadChat === 1 ? '' : 's'}`}
+                className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 rounded-full bg-rose-500 border border-white/90 text-white text-[9px] font-black leading-none flex items-center justify-center shadow"
+              >
+                {unreadChat > 9 ? '9+' : unreadChat}
+              </span>
+            )}
+            {/* Live Microphone Indicator Dot */}
+            {(isMicLive || isMicConnecting) && (
+              <span
+                data-testid="mic-live-dot"
+                title={isMicLive ? 'Microphone live' : 'Microphone connecting'}
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-indigo-950 shadow ${
+                  isMicLive ? 'bg-emerald-400 animate-pulse' : 'bg-sky-400 animate-ping'
                 }`}
-              >
-                {voice.isMuted ? <MicOff className="w-3.5 h-3.5 shrink-0" /> : <Mic className="w-3.5 h-3.5 shrink-0" />}
-                <span className="hidden sm:inline whitespace-nowrap">{voice.statusLabel}</span>
-              </button>
-              <button
-                type="button"
-                onClick={voice.toggleDeafen}
-                title={voice.isDeafened ? 'Enable Voice Audio' : 'Mute Voice Audio'}
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                  voice.isDeafened
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                    : 'royal-panel text-white'
-                }`}
-              >
-                {voice.isDeafened ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={onOpenChat}
-                title="Open Chat"
-                className="relative w-9 h-9 rounded-xl royal-panel flex items-center justify-center text-amber-200 shrink-0"
-              >
-                <MessageCircle className="w-4 h-4" />
-                {unreadChat > 0 && (
-                  <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                    {unreadChat}
-                  </span>
-                )}
-              </button>
-            </>
-          )}
-
-          {/* Help & Rules (?) */}
-          <button
-            type="button"
-            onClick={() => onOpenHelp(gameMode)}
-            title="Mode Rules & Help"
-            className="w-9 h-9 rounded-xl royal-panel flex items-center justify-center text-amber-200 hover:text-white shrink-0"
-          >
-            <HelpCircle className="w-4 h-4" />
+              />
+            )}
           </button>
 
-          {/* Pause / Menu Button */}
-          <button
-            type="button"
-            onClick={() => setShowPauseMenu(true)}
-            title="Menu & Settings"
-            className="w-9 h-9 rounded-xl royal-panel flex items-center justify-center text-amber-200 hover:text-white shrink-0"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
+          {/* Viewport-Clamped Floating 3-Dot Dropdown */}
+          <AnimatePresence>
+            {showMoreMenu && (
+              <>
+                <div
+                  aria-hidden
+                  onClick={() => setShowMoreMenu(false)}
+                  className="fixed inset-0 z-[58]"
+                />
+                <motion.div
+                  role="menu"
+                  data-testid="more-menu-dropdown"
+                  initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                  transition={{ duration: 0.14, ease: 'easeOut' }}
+                  className="absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(276px,calc(100vw-20px))] max-h-[calc(100dvh-76px)] overflow-y-auto overscroll-contain royal-panel rounded-2xl border border-amber-300/50 p-2 space-y-1 shadow-[0_18px_48px_rgba(0,0,0,0.8)]"
+                >
+                  {/* 1. Text Chat */}
+                  {mode === 'online' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-item-chat"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        onOpenChat();
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-between gap-2 text-left transition"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <MessageCircle className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span className="text-xs font-bold text-white truncate">Text Chat</span>
+                      </span>
+                      {unreadChat > 0 ? (
+                        <span className="px-1.5 min-w-[18px] h-[18px] rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                          {unreadChat > 99 ? '99+' : unreadChat}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-indigo-200/75 shrink-0">
+                          Open
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {/* 2. Mic Mute / Unmute */}
+                  {mode === 'online' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-item-mic"
+                      onClick={() => {
+                        void voice.toggleMute();
+                        if (voice.micError) showToast(voice.micError);
+                      }}
+                      className={`w-full min-h-[42px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                        isMicLive
+                          ? 'bg-emerald-500/20 border-emerald-400/60 hover:bg-emerald-500/30'
+                          : voice.status === 'mic-denied'
+                            ? 'bg-amber-500/20 border-amber-400/60 hover:bg-amber-500/30'
+                            : 'bg-white/5 border-white/10 hover:bg-white/15'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {voice.isMuted ? (
+                          <MicOff className="w-4 h-4 text-rose-300 shrink-0" />
+                        ) : (
+                          <Mic className="w-4 h-4 text-emerald-300 shrink-0" />
+                        )}
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold text-white truncate">
+                            {voice.isMuted ? 'Mic Muted — Unmute' : 'Mic Live — Mute'}
+                          </span>
+                          <span className="block text-[10px] text-indigo-200/80 truncate">
+                            {voice.micError
+                              ? voice.micError
+                              : `${voice.statusLabel}${voice.isRelayMode ? ' (Relay)' : ''}`}
+                          </span>
+                        </span>
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                          isMicLive
+                            ? 'bg-emerald-400 text-indigo-950'
+                            : 'bg-rose-500/30 text-rose-100'
+                        }`}
+                      >
+                        {voice.isMuted ? 'Off' : 'Live'}
+                      </span>
+                    </button>
+                  )}
+
+                  {/* 3. Speaker Mute / Unmute (Voice Chat Audio Only) */}
+                  {mode === 'online' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-item-speaker"
+                      onClick={voice.toggleDeafen}
+                      className={`w-full min-h-[42px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                        voice.isDeafened
+                          ? 'bg-amber-500/20 border-amber-400/60 hover:bg-amber-500/30'
+                          : 'bg-white/5 border-white/10 hover:bg-white/15'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {voice.isDeafened ? (
+                          <VolumeX className="w-4 h-4 text-amber-300 shrink-0" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-sky-300 shrink-0" />
+                        )}
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold text-white truncate">
+                            {voice.isDeafened ? 'Voice Speakers Muted' : 'Voice Speakers On'}
+                          </span>
+                          <span className="block text-[10px] text-indigo-200/80 truncate">
+                            Opponents&apos; voice chat
+                          </span>
+                        </span>
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                          voice.isDeafened
+                            ? 'bg-amber-400/30 text-amber-100'
+                            : 'bg-sky-400/25 text-sky-100'
+                        }`}
+                      >
+                        {voice.isDeafened ? 'Muted' : 'On'}
+                      </span>
+                    </button>
+                  )}
+
+                  {/* 4. Game Sound / SFX & Music Mute (Independent of Voice Chat) */}
+                  <div className="rounded-xl bg-white/5 border border-white/10 p-2 space-y-1.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-item-game-sound"
+                      onClick={handleToggleGameSound}
+                      className="w-full flex items-center justify-between gap-2 text-left"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {isGameSoundMuted ? (
+                          <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
+                        ) : (
+                          <Music className="w-4 h-4 text-amber-300 shrink-0" />
+                        )}
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold text-white truncate">
+                            Game Sound &amp; Music
+                          </span>
+                          <span className="block text-[10px] text-indigo-200/75 truncate">
+                            Independent of voice chat
+                          </span>
+                        </span>
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                          isGameSoundMuted
+                            ? 'bg-slate-600/70 text-slate-200'
+                            : 'bg-emerald-500/30 text-emerald-100'
+                        }`}
+                      >
+                        {isGameSoundMuted ? 'Muted' : 'On'}
+                      </span>
+                    </button>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleToggleSfx}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition flex items-center justify-center gap-1 ${
+                          isSfxMuted
+                            ? 'bg-black/40 border-white/10 text-slate-400'
+                            : 'bg-amber-400/20 border-amber-300/50 text-amber-100'
+                        }`}
+                      >
+                        {isSfxMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                        <span>SFX {isSfxMuted ? 'Off' : 'On'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleBgm}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition flex items-center justify-center gap-1 ${
+                          audioSettings.bgmEnabled
+                            ? 'bg-amber-400/20 border-amber-300/50 text-amber-100'
+                            : 'bg-black/40 border-white/10 text-slate-400'
+                        }`}
+                      >
+                        <Music className="w-3 h-3" />
+                        <span>Music {audioSettings.bgmEnabled ? 'On' : 'Off'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 5. Active Laws (Culling Mode), Help & Rules, Settings */}
+                  {isCulling && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        setShowLawsModal(true);
+                      }}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-300/50 flex items-center justify-between gap-2 text-left transition"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <ScrollText className="w-4 h-4 text-rose-200 shrink-0" />
+                        <span className="text-xs font-bold text-rose-100 truncate">Active Laws</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-500/40 text-[10px] font-black text-white shrink-0">
+                        {activeLaws.length}/5
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      onOpenHelp(gameMode);
+                    }}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center gap-2.5 text-left transition"
+                  >
+                    <HelpCircle className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span className="text-xs font-bold text-white truncate">Help &amp; Rules (?)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      onOpenSettings();
+                    }}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center gap-2.5 text-left transition"
+                  >
+                    <Settings className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                    <span className="text-xs font-bold text-white truncate">Settings &amp; Cut Sound</span>
+                  </button>
+
+                  <div className="my-1 border-t border-white/10" />
+
+                  {mode === 'offline' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        onRestartOffline();
+                      }}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-300/35 flex items-center gap-2.5 text-left transition"
+                    >
+                      <RotateCcw className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="text-xs font-bold text-amber-100 truncate">Restart Match</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      onExitGame();
+                    }}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/40 flex items-center gap-2.5 text-left transition"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-rose-300 shrink-0" />
+                    <span className="text-xs font-bold text-rose-100 truncate">Exit to Menu</span>
+                  </button>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
       {/* Mode Status Bar: 2v2 Score / Culling Round + Rush Timer / Live Ticker */}
-      <div className="w-full max-w-[540px] flex flex-wrap items-center justify-center gap-2">
+      <div className="w-full max-w-[540px] flex flex-nowrap items-center justify-center gap-1.5 min-w-0 overflow-hidden">
         {isTagTeam && (
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/50 border border-white/15 text-[11px] font-bold">
-            <span className="text-cyan-300">Team A: {team0Home}/8</span>
+          <div className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/50 border border-white/15 text-[10px] sm:text-[11px] font-bold">
+            <span className="text-cyan-300">TA: {team0Home}/8</span>
             <span className="text-white/30">|</span>
-            <span className="text-amber-300">Team B: {team1Home}/8</span>
+            <span className="text-amber-300">TB: {team1Home}/8</span>
           </div>
         )}
         {isCulling && (
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/50 border border-rose-400/35 text-[11px] font-bold text-rose-100">
-            <span>Round {game.roundNumber ?? 1}</span>
+          <div className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/50 border border-rose-400/35 text-[10px] sm:text-[11px] font-bold text-rose-100">
+            <span>Rd {game.roundNumber ?? 1}</span>
             {hasLaw(game, 'law-ceasefire') && (
-              <span className="inline-flex items-center gap-1 text-cyan-200">
-                <Shield className="w-3 h-3" /> Ceasefire ({activeLaws.find((l) => l.id === 'law-ceasefire')?.roundsRemaining ?? 0}r)
+              <span className="inline-flex items-center gap-0.5 text-cyan-200">
+                <Shield className="w-3 h-3" /> {activeLaws.find((l) => l.id === 'law-ceasefire')?.roundsRemaining ?? 0}r
               </span>
             )}
           </div>
         )}
         {rushSecondsLeft !== null && (
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black ${
+            className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-black ${
               rushSecondsLeft <= 3
                 ? 'bg-rose-600/80 border-rose-200 text-white animate-pulse'
                 : 'bg-amber-500/25 border-amber-300 text-amber-100'
@@ -1950,7 +2223,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/35 text-xs font-bold text-amber-100 shadow max-w-full truncate"
+            className="min-w-0 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-black/45 border border-amber-400/35 text-[11px] sm:text-xs font-bold text-amber-100 shadow max-w-full truncate"
           >
             <span className="truncate">{toastText || game.lastEventText}</span>
           </motion.div>
@@ -2159,9 +2432,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </motion.div>
       )}
 
+      {/* Centered Arena Group: Board + Pods + Swappable Emoji Bar */}
+      <div className="w-full max-w-[540px] my-auto flex flex-col items-center gap-1 sm:gap-2 min-w-0">
       {/* Main Responsive Arena: Top Pods (Seat 1 & Seat 2) -> Board -> Bottom Pods (Seat 0 & Seat 3) */}
-      <div className="w-full max-w-[540px] flex flex-col gap-2">
-        <div className="grid grid-cols-2 gap-2">
+      <div className="w-full flex flex-col gap-1 sm:gap-2 min-w-0">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 min-w-0">
           {renderPlayerPod(1)}
           {renderPlayerPod(2)}
         </div>
@@ -2183,7 +2458,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           onFreezeToken={handleFreezeToken}
         />
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 min-w-0">
           {renderPlayerPod(0)}
           {renderPlayerPod(3)}
         </div>
@@ -2191,7 +2466,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       {/* Revenge Mode: Secret Card Hand (visible ONLY to self!) */}
       {isRevenge && (selfGamePlayer?.revengeCards?.length ?? 0) > 0 && (
-        <div className="w-full max-w-[540px] flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-2xl bg-orange-950/75 border border-orange-400/50">
+        <div className="w-full flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-2xl bg-orange-950/75 border border-orange-400/50">
           <span className="text-[10px] font-bold uppercase tracking-wider text-orange-200">
             Secret Cards:
           </span>
@@ -2213,51 +2488,35 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       )}
 
-      {/* Bottom Quick Controls: 5 Animated Emoji Bar + Roll Button */}
-      <div className="w-full max-w-[540px] flex items-center justify-between gap-2 pb-1">
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl royal-panel">
-          {EMOJI_REACTIONS.map((e) => (
-            <motion.button
-              key={e.id}
-              type="button"
-              whileHover={{ scale: 1.18 }}
-              whileTap={{ scale: 0.85 }}
-              onClick={() => handleEmojiClick(e.id)}
-              title={e.label}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center text-xl transition ${
-                e.id === 'revenge'
-                  ? 'bg-gradient-to-tr from-rose-600/40 to-fuchsia-600/40 border border-rose-400/60 shadow-[0_0_10px_rgba(244,63,94,0.45)]'
-                  : 'bg-white/10 hover:bg-white/20'
-              }`}
-            >
-              {e.char}
-            </motion.button>
-          ))}
-        </div>
-
-        <GlossyButton
-          variant={canHumanInteractSeat !== null && game.phase === 'WAIT_ROLL' ? 'gold' : 'dark'}
-          size="md"
-          disabled={canHumanInteractSeat === null || game.phase !== 'WAIT_ROLL'}
-          onClick={handleRollAction}
-          className="shrink-0"
-        >
-          {rollingSeat !== null
-            ? 'ROLLING...'
-            : rolledCallout && rollHold
-              ? `ROLLED ${formatSigned(rolledCallout.value, isReverseMode)}!`
-              : game.phase === 'WAIT_FREEZE'
-                ? 'FREEZE!'
-                : game.phase === 'WAIT_LAW_CHOICE'
-                  ? 'DECREE...'
-                  : canHumanInteractSeat !== null && game.phase === 'WAIT_ROLL'
-                    ? 'ROLL DICE'
-                    : canHumanInteractSeat !== null && game.phase === 'WAIT_MOVE'
-                      ? 'TAP TOKEN'
-                      : currentPlayer?.isBot
-                        ? 'BOT TURN'
-                        : 'WAIT...'}
-        </GlossyButton>
+      {/* Bottom Quick Controls: Fixed 5 Swappable Emojis + Expandable Dropdown + Roll Button */}
+      <EmojiReactionBar
+        onSendEmoji={handleEmojiClick}
+        rightAction={
+          <GlossyButton
+            variant={canHumanInteractSeat !== null && game.phase === 'WAIT_ROLL' ? 'gold' : 'dark'}
+            size="sm"
+            disabled={canHumanInteractSeat === null || game.phase !== 'WAIT_ROLL'}
+            onClick={handleRollAction}
+            className="shrink-0 h-10 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap"
+          >
+            {rollingSeat !== null
+              ? 'ROLLING...'
+              : rolledCallout && rollHold
+                ? `ROLLED ${formatSigned(rolledCallout.value, isReverseMode)}!`
+                : game.phase === 'WAIT_FREEZE'
+                  ? 'FREEZE!'
+                  : game.phase === 'WAIT_LAW_CHOICE'
+                    ? 'DECREE...'
+                    : canHumanInteractSeat !== null && game.phase === 'WAIT_ROLL'
+                      ? 'ROLL DICE'
+                      : canHumanInteractSeat !== null && game.phase === 'WAIT_MOVE'
+                        ? 'TAP TOKEN'
+                        : currentPlayer?.isBot
+                          ? 'BOT TURN'
+                          : 'WAIT...'}
+          </GlossyButton>
+        }
+      />
       </div>
 
       {/* Gamble Mode: 6-Second Jackpot Buff Picker Modal */}
@@ -2535,74 +2794,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
             <GlossyButton variant="gold" size="md" className="w-full" onClick={() => setShowLawsModal(false)}>
               Close
-            </GlossyButton>
-          </motion.div>
-        </div>
-      )}
-
-      {/* In-Game Pause Menu */}
-      {showPauseMenu && (
-        <div className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-xs royal-panel rounded-3xl p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="font-display font-bold text-lg text-amber-200">Game Menu</h2>
-              <button
-                type="button"
-                onClick={() => setShowPauseMenu(false)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <GlossyButton
-              variant="sapphire"
-              size="md"
-              className="w-full"
-              onClick={() => {
-                setShowPauseMenu(false);
-                onOpenHelp(gameMode);
-              }}
-            >
-              <HelpCircle className="w-4 h-4" /> Help &amp; Rules (?)
-            </GlossyButton>
-            <GlossyButton
-              variant="purple"
-              size="md"
-              className="w-full"
-              onClick={() => {
-                setShowPauseMenu(false);
-                onOpenSettings();
-              }}
-            >
-              <Settings className="w-4 h-4" /> Audio &amp; Cut Sound
-            </GlossyButton>
-            {mode === 'offline' && (
-              <GlossyButton
-                variant="gold"
-                size="md"
-                className="w-full"
-                onClick={() => {
-                  setShowPauseMenu(false);
-                  onRestartOffline();
-                }}
-              >
-                <RotateCcw className="w-4 h-4" /> Restart Match
-              </GlossyButton>
-            )}
-            <GlossyButton
-              variant="crimson"
-              size="md"
-              className="w-full"
-              onClick={() => {
-                setShowPauseMenu(false);
-                onExitGame();
-              }}
-            >
-              <ArrowLeft className="w-4 h-4" /> Exit to Menu
             </GlossyButton>
           </motion.div>
         </div>

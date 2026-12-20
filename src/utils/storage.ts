@@ -1,10 +1,11 @@
-import { normalizeTokenColor } from '@shared/constants';
-import type { AudioSettings, PlayerProfile } from '@shared/types';
+import { normalizeQuickEmojis, normalizeTokenColor } from '@shared/constants';
+import type { AudioSettings, EmojiId, PlayerProfile } from '@shared/types';
 
 const KEYS = {
   PLAYER_ID: 'ludo_queen_player_id',
   PROFILE: 'ludo_queen_profile_v1',
   AUDIO: 'ludo_queen_audio_v1',
+  QUICK_EMOJIS: 'ludo_queen_quick_emojis_v1',
 };
 
 export function getOrCreatePlayerId(): string {
@@ -97,6 +98,33 @@ export function saveAudioSettings(settings: AudioSettings): void {
     localStorage.setItem(KEYS.AUDIO, JSON.stringify(settings));
   } catch (err) {
     console.warn('Could not persist audio settings (likely storage quota):', err);
+  }
+}
+
+export function loadQuickEmojis(): EmojiId[] {
+  try {
+    const raw = localStorage.getItem(KEYS.QUICK_EMOJIS);
+    if (!raw) return normalizeQuickEmojis(null);
+    const parsed = JSON.parse(raw) as unknown;
+    const normalized = normalizeQuickEmojis(parsed);
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== 5 ||
+      parsed.some((id, idx) => id !== normalized[idx])
+    ) {
+      localStorage.setItem(KEYS.QUICK_EMOJIS, JSON.stringify(normalized));
+    }
+    return normalized;
+  } catch {
+    return normalizeQuickEmojis(null);
+  }
+}
+
+export function saveQuickEmojis(ids: EmojiId[]): void {
+  try {
+    localStorage.setItem(KEYS.QUICK_EMOJIS, JSON.stringify(normalizeQuickEmojis(ids)));
+  } catch {
+    // Ignore storage quota issues gracefully
   }
 }
 

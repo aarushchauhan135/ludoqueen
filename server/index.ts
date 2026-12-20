@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { EMOJI_REACTIONS } from '../shared/constants';
+import { isValidEmojiId } from '../shared/constants';
 import type {
   BoardThemeId,
   CutSoundPayload,
@@ -632,11 +632,11 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 5 Animated Emoji Reactions
-  socket.on('emoji:send', (payload: { emoji: EmojiId }) => {
+  // Animated Emoji Reactions (Full Expanded Catalog)
+  socket.on('emoji:send', (payload: { emoji?: EmojiId } | null | undefined) => {
     const ctx = rooms.getRoomBySocket(socket.id);
     if (!ctx) return;
-    if (!EMOJI_REACTIONS.some((e) => e.id === payload.emoji)) return;
+    if (!payload || !isValidEmojiId(payload.emoji)) return;
 
     const event: EmojiReactionEvent = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

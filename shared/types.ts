@@ -44,7 +44,9 @@ export type GameModeId =
 
 export type TeamId = 0 | 1;
 
-export type EmojiId = 'laugh' | 'cry' | 'angry' | 'revenge' | 'heart';
+export type EmojiCategory = 'expressions' | 'gestures' | 'extras';
+
+export type EmojiId = string;
 
 export type SeatIndex = 0 | 1 | 2 | 3;
 
@@ -189,6 +191,7 @@ export interface EmojiConfig {
   char: string;
   label: string;
   accent: string;
+  category: EmojiCategory;
 }
 
 export interface CutSoundPayload {
