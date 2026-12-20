@@ -216,6 +216,7 @@ io.on('connection', (socket) => {
         preferredShape: TokenShapeId;
         preferredTheme: BoardThemeId;
         gameMode?: GameModeId;
+        allowOneOpenOnce?: boolean;
         isLocked?: boolean;
         cutSound?: CutSoundPayload | null;
       },

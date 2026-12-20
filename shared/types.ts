@@ -236,6 +236,7 @@ export interface PublicRoomSummary {
   status: 'lobby' | 'playing' | 'finished';
   theme: BoardThemeId;
   gameMode: GameModeId;
+  allowOneOpenOnce?: boolean;
   createdAt: number;
 }
 
@@ -247,6 +248,7 @@ export interface RoomState {
   status: 'lobby' | 'playing' | 'finished';
   theme: BoardThemeId;
   gameMode: GameModeId;
+  allowOneOpenOnce?: boolean;
   players: RoomPlayer[];
   game: GameState | null;
   voiceRelayActive?: boolean;
@@ -300,6 +302,8 @@ export interface GamePlayerState {
   mineCandidates?: number[];
   /** Liar's Dice: turns skipped due to false bluff accusation when no tokens on track */
   skipNextTurns?: number;
+  /** Classic Mode: whether this player already spent their one-time 1-Open Rescue */
+  usedOneOpen?: boolean;
 }
 
 export type TurnPhase =
@@ -444,6 +448,8 @@ export interface MoveResult {
   bountyClaimed?: boolean;
   /** Board Chaos: Sudden Death activated by this move */
   suddenDeathTriggered?: boolean;
+  /** Classic Mode: true when this move spent the player's one-time 1-Open Rescue */
+  usedOneOpenRescue?: boolean;
 }
 
 export interface RollResult {
@@ -499,6 +505,8 @@ export interface GameState {
   mode: 'offline' | 'online';
   gameMode: GameModeId;
   theme: BoardThemeId;
+  /** Classic Mode optional toggle: allow opening on a 1 once per player when stuck in base */
+  allowOneOpenOnce?: boolean;
   players: GamePlayerState[];
   turnOrder: SeatIndex[]; // ordered seats of active/playing participants
   currentTurnSeat: SeatIndex;

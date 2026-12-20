@@ -147,6 +147,11 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
               {room.name}
             </h1>
             <ModeBadge modeId={gameMode} />
+            {gameMode === 'classic' && room.allowOneOpenOnce && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/60 text-[10px] font-black text-emerald-100">
+                1-Open
+              </span>
+            )}
             <button
               type="button"
               onClick={() => onOpenHelp(gameMode)}

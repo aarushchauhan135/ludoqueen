@@ -163,6 +163,19 @@ export const HelpModal: React.FC<HelpModalProps> = ({ initialTab = 'basics', onC
                 </p>
               </div>
 
+              <div className="p-3.5 rounded-2xl bg-black/30 border border-emerald-400/30 space-y-2">
+                <div className="flex items-center gap-2 font-display font-bold text-sm text-emerald-200">
+                  <Sparkles className="w-4 h-4 text-emerald-300" /> Anti-Stuck Base Boost (All Modes)
+                </div>
+                <p className="text-xs text-indigo-100/85 leading-relaxed">
+                  Whenever all of your unfinished tokens are locked in base (0 tokens on the board),
+                  your odds to roll a <strong>6</strong> automatically double from 16.7% to{' '}
+                  <strong>33.3%</strong> (and <strong>±6</strong> doubles to 30.8% combined in
+                  Reverse Cursed). The instant 1 token is out on the board, odds revert back to
+                  standard fair <strong>1/6</strong>!
+                </p>
+              </div>
+
               <div className="p-3.5 rounded-2xl bg-black/30 border border-white/10 space-y-2">
                 <div className="flex items-center gap-2 font-display font-bold text-sm text-amber-200">
                   <Sparkles className="w-4 h-4 text-fuchsia-300" /> JJK Themes &amp; Avatar Pack

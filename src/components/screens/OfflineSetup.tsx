@@ -31,7 +31,12 @@ interface OfflineSetupProps {
   profile: PlayerProfile;
   onBack: () => void;
   onOpenHelp: (tab?: GameModeId | 'basics') => void;
-  onStartMatch: (theme: BoardThemeId, seeds: PlayerSeed[], gameMode: GameModeId) => void;
+  onStartMatch: (
+    theme: BoardThemeId,
+    seeds: PlayerSeed[],
+    gameMode: GameModeId,
+    options?: { allowOneOpenOnce?: boolean }
+  ) => void;
 }
 
 interface SlotConfig {
@@ -63,6 +68,7 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
   onStartMatch,
 }) => {
   const [gameMode, setGameMode] = useState<GameModeId>('classic');
+  const [allowOneOpenOnce, setAllowOneOpenOnce] = useState<boolean>(false);
   const [humanCount, setHumanCount] = useState<number>(1);
   const [botCount, setBotCount] = useState<number>(1);
   const [theme, setTheme] = useState<BoardThemeId>(profile.preferredTheme);
@@ -187,7 +193,9 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
       color: slot.color,
       shape: slot.shape,
     }));
-    onStartMatch(theme, seeds, gameMode);
+    onStartMatch(theme, seeds, gameMode, {
+      allowOneOpenOnce: gameMode === 'classic' && allowOneOpenOnce,
+    });
   };
 
   const modeCfg = GAME_MODE_MAP[gameMode];
@@ -267,6 +275,33 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
               <strong>2v2 Tag-Team:</strong> Strictly 4 players — empty slots auto-filled with bots.
             </span>
             <span className="font-bold">Team A: P1 + P3 • Team B: P2 + P4</span>
+          </div>
+        )}
+        {gameMode === 'classic' && (
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl bg-black/30 border border-amber-300/35">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-amber-100">1-Open Rescue (Once)</div>
+              <div className="text-[11px] text-indigo-200/80 leading-snug">
+                Roll 1 to open a token once if stuck in base
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowOneOpenOnce}
+              onClick={() => setAllowOneOpenOnce((v) => !v)}
+              className={`relative w-11 h-6 rounded-full border transition shrink-0 ${
+                allowOneOpenOnce
+                  ? 'bg-emerald-500 border-emerald-200'
+                  : 'bg-slate-800 border-white/25'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${
+                  allowOneOpenOnce ? 'left-6' : 'left-0.5'
+                }`}
+              />
+            </button>
           </div>
         )}
       </div>

@@ -18,6 +18,7 @@ import {
   createInitialGameState,
   getLegalTokenIds,
   getNextActiveSeat,
+  hasNoActiveTokensOnBoard,
   skipFreezeTurn,
 } from '../shared/ludoEngine';
 import {
@@ -77,6 +78,7 @@ export function sanitizeRoomForRecipient(room: InternalRoom, recipientPlayerId: 
     status: room.status,
     theme: room.theme,
     gameMode: room.gameMode,
+    allowOneOpenOnce: room.gameMode === 'classic' && Boolean(room.allowOneOpenOnce),
     players: room.players,
     game: room.game ? sanitizeGameForRecipient(room.game, recipientPlayerId) : null,
     voiceRelayActive: room.voiceRelayActive,
@@ -183,6 +185,7 @@ export class RoomManager {
     preferredShape: TokenShapeId;
     preferredTheme: BoardThemeId;
     gameMode?: GameModeId;
+    allowOneOpenOnce?: boolean;
     isLocked?: boolean;
     cutSound?: CutSoundPayload | null;
   }): InternalRoom {
@@ -222,6 +225,7 @@ export class RoomManager {
       status: 'lobby',
       theme: themeValid ? input.preferredTheme : 'royal-classic',
       gameMode,
+      allowOneOpenOnce: gameMode === 'classic' && Boolean(input.allowOneOpenOnce),
       players: [host],
       game: null,
       voiceRelayActive: false,
@@ -332,6 +336,7 @@ export class RoomManager {
           status: room.status,
           theme: room.theme,
           gameMode: room.gameMode,
+          allowOneOpenOnce: room.gameMode === 'classic' && Boolean(room.allowOneOpenOnce),
           createdAt: room.createdAt,
         });
       }
@@ -389,6 +394,9 @@ export class RoomManager {
         return { ok: false, error: 'That game mode is coming in the next update.' };
       }
       room.gameMode = patch.gameMode;
+      if (patch.gameMode !== 'classic') {
+        room.allowOneOpenOnce = false;
+      }
     }
 
     if (patch.username) {
@@ -449,7 +457,8 @@ export class RoomManager {
         color: p.color,
         shape: p.shape,
       })),
-      room.gameMode
+      room.gameMode,
+      { allowOneOpenOnce: room.gameMode === 'classic' && Boolean(room.allowOneOpenOnce) }
     );
 
     if (room.gameMode === 'gamble') {
@@ -499,8 +508,14 @@ export class RoomManager {
       let forcedDice: number | undefined;
       if (game.gameMode === 'gamble') {
         ctx.room.gambleWeights = ctx.room.gambleWeights ?? {};
-        const weights = ctx.room.gambleWeights[ctx.player.id] ?? createInitialDiceWeights();
-        forcedDice = weightedRollDie(weights);
+        const baseWeights = ctx.room.gambleWeights[ctx.player.id] ?? createInitialDiceWeights();
+        const effectiveWeights: DiceWeights = [...baseWeights];
+        const gamePlayer = game.players.find((p) => p.id === ctx.player.id);
+        // Silent secret anti-stuck boost: multiply hidden weight for 6 by 2x when 0 active tokens on board
+        if (gamePlayer && hasNoActiveTokensOnBoard(gamePlayer)) {
+          effectiveWeights[5] = effectiveWeights[5] * 2;
+        }
+        forcedDice = weightedRollDie(effectiveWeights);
         // Reset active player's weights back to [1,1,1,1,1,1] immediately after using them
         ctx.room.gambleWeights[ctx.player.id] = createInitialDiceWeights();
       }

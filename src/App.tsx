@@ -100,6 +100,7 @@ export const App: React.FC = () => {
     theme: BoardThemeId;
     seeds: PlayerSeed[];
     gameMode: GameModeId;
+    allowOneOpenOnce?: boolean;
   } | null>(null);
   const [offlineInitialGame, setOfflineInitialGame] = useState<GameState | null>(null);
 
@@ -269,7 +270,11 @@ export const App: React.FC = () => {
   };
 
   // Online Room Actions
-  const handleCreateRoom = (isLocked: boolean, gameMode: GameModeId = 'classic') => {
+  const handleCreateRoom = (
+    isLocked: boolean,
+    gameMode: GameModeId = 'classic',
+    allowOneOpenOnce = false
+  ) => {
     if (!socket) return;
     setOnlineError(null);
     socket.emit(
@@ -282,6 +287,7 @@ export const App: React.FC = () => {
         preferredShape: profile.preferredShape,
         preferredTheme: profile.preferredTheme,
         gameMode,
+        allowOneOpenOnce: gameMode === 'classic' && allowOneOpenOnce,
         isLocked,
         cutSound: audioSettings.customCutSound,
       },
@@ -357,11 +363,15 @@ export const App: React.FC = () => {
   const handleStartOfflineMatch = (
     theme: BoardThemeId,
     seeds: PlayerSeed[],
-    gameMode: GameModeId = 'classic'
+    gameMode: GameModeId = 'classic',
+    options?: { allowOneOpenOnce?: boolean }
   ) => {
     void unlockDomainAudio();
-    setOfflineConfig({ theme, seeds, gameMode });
-    setOfflineInitialGame(createInitialGameState('offline', theme, seeds, gameMode));
+    const allowOneOpenOnce = gameMode === 'classic' && Boolean(options?.allowOneOpenOnce);
+    setOfflineConfig({ theme, seeds, gameMode, allowOneOpenOnce });
+    setOfflineInitialGame(
+      createInitialGameState('offline', theme, seeds, gameMode, { allowOneOpenOnce })
+    );
     setActiveRoom(null);
     setScreen('game');
   };
@@ -373,7 +383,8 @@ export const App: React.FC = () => {
         'offline',
         offlineConfig.theme,
         offlineConfig.seeds,
-        offlineConfig.gameMode
+        offlineConfig.gameMode,
+        { allowOneOpenOnce: offlineConfig.allowOneOpenOnce }
       )
     );
   };

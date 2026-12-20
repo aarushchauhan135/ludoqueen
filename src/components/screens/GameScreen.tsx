@@ -477,6 +477,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         } else if (result.landedRune) {
           soundEngine.playRuneFlip();
           showToast(`${actorPlayer.username} hit a Cursed Rune! Next roll flips sign!`);
+        } else if (result.usedOneOpenRescue) {
+          showToast(`${tokenOwner.username} used their 1-Open Rescue!`);
         } else if (result.reachedHome) {
           soundEngine.playSafeChime();
           showToast(`${tokenOwner.username} entered Home! 👑`);

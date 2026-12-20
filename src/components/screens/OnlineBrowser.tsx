@@ -14,7 +14,7 @@ interface OnlineBrowserProps {
   onBack: () => void;
   onOpenHelp: (tab?: GameModeId | 'basics') => void;
   onRefresh: () => void;
-  onCreateRoom: (isLocked: boolean, gameMode: GameModeId) => void;
+  onCreateRoom: (isLocked: boolean, gameMode: GameModeId, allowOneOpenOnce?: boolean) => void;
   onJoinByCode: (code: string) => void;
   onTapRoom: (room: PublicRoomSummary, enteredCode?: string) => void;
 }
@@ -34,6 +34,7 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [createLocked, setCreateLocked] = useState(false);
   const [selectedMode, setSelectedMode] = useState<GameModeId>('classic');
+  const [allowOneOpenOnce, setAllowOneOpenOnce] = useState(false);
   const [lockedPromptRoom, setLockedPromptRoom] = useState<PublicRoomSummary | null>(null);
   const [modalCode, setModalCode] = useState('');
 
@@ -156,6 +157,34 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
             })}
           </div>
 
+          {selectedMode === 'classic' && (
+            <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-black/30 border border-amber-300/35">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-amber-100">1-Open Rescue (Once)</div>
+                <div className="text-[10px] text-indigo-200/80 leading-tight">
+                  Roll 1 to open a token once if stuck in base
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowOneOpenOnce}
+                onClick={() => setAllowOneOpenOnce((v) => !v)}
+                className={`relative w-10 h-5 rounded-full border transition shrink-0 ${
+                  allowOneOpenOnce
+                    ? 'bg-emerald-500 border-emerald-200'
+                    : 'bg-slate-800 border-white/25'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-all ${
+                    allowOneOpenOnce ? 'left-5' : 'left-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-black/30 border border-white/10">
             <span className="text-xs font-semibold flex items-center gap-1.5 text-amber-100">
               {createLocked ? <Lock className="w-3.5 h-3.5 text-rose-300" /> : <Unlock className="w-3.5 h-3.5 text-emerald-300" />}
@@ -177,7 +206,13 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
             variant="gold"
             size="lg"
             disabled={!connected}
-            onClick={() => onCreateRoom(createLocked, selectedMode)}
+            onClick={() =>
+              onCreateRoom(
+                createLocked,
+                selectedMode,
+                selectedMode === 'classic' && allowOneOpenOnce
+              )
+            }
             className="w-full"
           >
             <Plus className="w-5 h-5" /> Create {GAME_MODE_MAP[selectedMode].shortName} Room
@@ -253,6 +288,11 @@ export const OnlineBrowser: React.FC<OnlineBrowserProps> = ({
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-indigo-200/80">
                       <ModeBadge modeId={room.gameMode ?? 'classic'} compact />
+                      {(room.gameMode ?? 'classic') === 'classic' && room.allowOneOpenOnce && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/60 text-[9px] font-black text-emerald-100">
+                          1-Open
+                        </span>
+                      )}
                       <span>{t?.name || 'Royal Classic'}</span>
                       <span>•</span>
                       <span>{room.isLocked ? 'Code Required' : 'Tap to Join'}</span>

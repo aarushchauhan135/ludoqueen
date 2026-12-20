@@ -482,6 +482,7 @@ export const GAME_MODES: GameModeConfig[] = [
       'Landing on an opponent on a non-safe tile cuts them back to base and grants a bonus roll.',
       '8 squares (4 starts + 4 stars) are Safe Zones where tokens cannot be cut.',
       'Exact roll required to reach the center Home triangle (step 56). First to bring all 4 home wins!',
+      'Optional 1-Open Rescue (Once): when enabled at setup/room creation, a player stuck with 0 tokens out on the board may roll a 1 ONCE per match to exit base (no bonus roll).',
     ],
     howToPlay: [
       'Tap the glowing dice on your turn to roll.',

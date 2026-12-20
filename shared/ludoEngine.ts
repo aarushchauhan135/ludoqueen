@@ -62,6 +62,59 @@ export const LIARS_BLUFF_TIMEOUT_MS = 3000;
 export const MAX_ACTIVE_LAWS = 5;
 
 const REVERSE_DICE_POOL = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
+const REVERSE_NON_SIX_POOL = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
+
+/**
+ * True when a player still has unfinished tokens in base and ZERO tokens on the main track or home lane.
+ */
+export function hasNoActiveTokensOnBoard(player: GamePlayerState): boolean {
+  const hasUnfinishedInBase = player.tokens.some((t) => t.progress === -1);
+  const hasTokenOnBoard = player.tokens.some((t) => t.progress >= 0 && t.progress < 56);
+  return hasUnfinishedInBase && !hasTokenOnBoard;
+}
+
+/**
+ * Standard 1–6 die roll with silent anti-stuck double-6 odds (1/3 for 6, 2/15 each for 1–5) when stuck in base.
+ */
+export function rollStandardDie(boostSix: boolean): number {
+  if (!boostSix) {
+    return Math.floor(Math.random() * 6) + 1;
+  }
+  const r = Math.random();
+  if (r < 1 / 3) return 6;
+  return Math.min(5, Math.floor(((r - 1 / 3) / (2 / 3)) * 5) + 1);
+}
+
+/**
+ * Reverse Cursed -6..+6 die roll with silent anti-stuck double ±6 odds (2/13 each for +6/-6, 9/143 each for -5..+5).
+ */
+export function rollReverseDie(boostSix: boolean): number {
+  if (!boostSix) {
+    return REVERSE_DICE_POOL[Math.floor(Math.random() * REVERSE_DICE_POOL.length)];
+  }
+  const r = Math.random();
+  if (r < 2 / 13) return 6;
+  if (r < 4 / 13) return -6;
+  const idx = Math.min(
+    REVERSE_NON_SIX_POOL.length - 1,
+    Math.floor(((r - 4 / 13) / (9 / 13)) * REVERSE_NON_SIX_POOL.length)
+  );
+  return REVERSE_NON_SIX_POOL[idx];
+}
+
+export function canUseOneOpenRescue(
+  state: GameState,
+  player: GamePlayerState,
+  dice: number
+): boolean {
+  return (
+    state.gameMode === 'classic' &&
+    Boolean(state.allowOneOpenOnce) &&
+    dice === 1 &&
+    !player.usedOneOpen &&
+    hasNoActiveTokensOnBoard(player)
+  );
+}
 
 export function getTeamId(seat: SeatIndex): TeamId {
   return seat % 2 === 0 ? 0 : 1;
@@ -242,8 +295,10 @@ export function createInitialGameState(
   mode: 'offline' | 'online',
   theme: BoardThemeId,
   seeds: PlayerSeed[],
-  gameMode: GameModeId = 'classic'
+  gameMode: GameModeId = 'classic',
+  options?: { allowOneOpenOnce?: boolean }
 ): GameState {
+  const allowOneOpenOnce = gameMode === 'classic' && Boolean(options?.allowOneOpenOnce);
   const sorted = [...seeds].sort((a, b) => a.seat - b.seat);
   const players: GamePlayerState[] = sorted.map((s) => {
     const base: GamePlayerState = {
@@ -263,6 +318,10 @@ export function createInitialGameState(
       finishedRank: null,
       cutCount: 0,
     };
+
+    if (gameMode === 'classic') {
+      base.usedOneOpen = false;
+    }
 
     if (gameMode === 'tag-team-2v2') {
       base.teamId = getTeamId(s.seat);
@@ -307,6 +366,7 @@ export function createInitialGameState(
     mode,
     gameMode,
     theme,
+    allowOneOpenOnce,
     players,
     turnOrder,
     currentTurnSeat: turnOrder[0],
@@ -648,6 +708,9 @@ export function getLegalTokenIdsForState(
   dice: number
 ): number[] {
   if (state.gameMode === 'classic') {
+    if (canUseOneOpenRescue(state, owner, dice)) {
+      return owner.tokens.filter((t) => t.progress === -1).map((t) => t.id);
+    }
     return getLegalTokenIds(owner, dice);
   }
   if (state.gameMode === 'tag-team-2v2') {
@@ -992,11 +1055,10 @@ export function applyRoll(
   let runeFlipped: { from: number; to: number } | null = null;
   let overdriveApplied = false;
 
+  const stuckInBaseBoost = hasNoActiveTokensOnBoard(owner);
+
   if (state.gameMode === 'reverse-cursed') {
-    rawDice =
-      forcedDice !== undefined
-        ? forcedDice
-        : REVERSE_DICE_POOL[Math.floor(Math.random() * REVERSE_DICE_POOL.length)];
+    rawDice = forcedDice !== undefined ? forcedDice : rollReverseDie(stuckInBaseBoost);
     dice = rawDice;
     if (actor.nextRollSignFlip) {
       actor.nextRollSignFlip = false;
@@ -1005,7 +1067,7 @@ export function applyRoll(
     }
     state.lastRollFlipped = runeFlipped;
   } else {
-    rawDice = forcedDice !== undefined ? forcedDice : Math.floor(Math.random() * 6) + 1;
+    rawDice = forcedDice !== undefined ? forcedDice : rollStandardDie(stuckInBaseBoost);
     dice = rawDice;
     if (state.gameMode === 'culling' && hasLaw(state, 'law-overdrive') && rawDice === 1) {
       dice = 6;
@@ -1513,6 +1575,7 @@ export function applyMove(state: GameState, playerId: string, tokenId: number): 
   let hopSteps: HopStep[] | undefined;
   let isBackward = false;
   let usedShortcut = false;
+  let usedOneOpenRescue = false;
 
   if (state.gameMode === 'reverse-cursed') {
     const sim = simulateReverseMove(owner, token, dice);
@@ -1536,6 +1599,10 @@ export function applyMove(state: GameState, playerId: string, tokenId: number): 
     token.reversePos = sim.toReversePos;
   } else {
     if (fromProgress === -1) {
+      if (canUseOneOpenRescue(state, owner, dice)) {
+        owner.usedOneOpen = true;
+        usedOneOpenRescue = true;
+      }
       toProgress = 0;
       hopProgresses = [0];
     } else {
@@ -1996,6 +2063,8 @@ export function applyMove(state: GameState, playerId: string, tokenId: number): 
     state.lastEventText = finishedRankAwarded
       ? `${owner.username} finished #${finishedRankAwarded}!`
       : `${owner.username} reached Home! Bonus roll!`;
+  } else if (usedOneOpenRescue) {
+    state.lastEventText = `${owner.username} used their 1-Open Rescue!`;
   } else if (bonusTurn) {
     state.lastEventText = `${actor.username} earned a bonus roll!`;
   } else {
@@ -2035,6 +2104,7 @@ export function applyMove(state: GameState, playerId: string, tokenId: number): 
     mineExplosion,
     bountyClaimed,
     suddenDeathTriggered,
+    usedOneOpenRescue,
   };
 }
 
