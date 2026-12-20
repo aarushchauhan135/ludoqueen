@@ -28,7 +28,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenSettings,
 }) => {
   const theme = BOARD_THEME_MAP[profile.preferredTheme];
-  const colorCfg = TOKEN_COLOR_MAP[profile.preferredColor];
+  const colorCfg = TOKEN_COLOR_MAP[profile.preferredColor] || TOKEN_COLOR_MAP.red;
 
   return (
     <div className="relative min-h-full w-full flex flex-col items-center justify-between px-4 py-4 pt-safe pb-safe overflow-hidden">
@@ -100,9 +100,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <CrownLogo />
         <div className="mt-4 flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/30 border border-amber-400/25 shadow-inner">
           <Token3D color={profile.preferredColor} shape="pawn" size={36} />
-          <Token3D color="neon-blue" shape="gem" size={36} />
+          <Token3D color="arctic-mint" shape="gem" size={36} />
           <Token3D color="rainbow" shape="crown" size={38} />
-          <Token3D color="neon-pink" shape="star" size={36} />
+          <Token3D color="periwinkle-lavender" shape="star" size={36} />
           <Token3D color="yellow" shape="shield" size={36} />
         </div>
       </motion.div>

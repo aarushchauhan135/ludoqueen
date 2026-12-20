@@ -23,7 +23,7 @@ export const ColorShapePicker: React.FC<ColorShapePickerProps> = ({
   compact = false,
 }) => {
   const standard = TOKEN_COLORS.filter((c) => c.category === 'standard');
-  const neon = TOKEN_COLORS.filter((c) => c.category === 'neon');
+  const accent = TOKEN_COLORS.filter((c) => c.category === 'accent');
   const special = TOKEN_COLORS.filter((c) => c.category === 'special');
 
   const renderColorSwatch = (c: (typeof TOKEN_COLORS)[number]) => {
@@ -51,9 +51,10 @@ export const ColorShapePicker: React.FC<ColorShapePickerProps> = ({
             c.isRainbow ? 'rainbow-bg-flow border-white' : ''
           }`}
           style={{
-            backgroundColor: c.isRainbow ? undefined : c.primary,
+            background: c.isRainbow
+              ? undefined
+              : `radial-gradient(circle at 32% 28%, ${c.light} 0%, ${c.primary} 58%, ${c.dark} 100%)`,
             borderColor: c.isRainbow ? '#FFFFFF' : c.rim,
-            boxShadow: c.isNeon && !isTaken ? `0 0 12px ${c.glow}` : undefined,
           }}
         >
           {isSelected && <Check className="w-4 h-4 drop-shadow" style={{ color: c.textOnColor }} />}
@@ -68,7 +69,7 @@ export const ColorShapePicker: React.FC<ColorShapePickerProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Token Colors (17 Total: 12 Standard + 4 Neon + 1 Rainbow) */}
+      {/* Token Colors (17 Total: 12 Standard + 4 Distinct Accent + 1 Rainbow) */}
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
@@ -82,14 +83,11 @@ export const ColorShapePicker: React.FC<ColorShapePickerProps> = ({
           {standard.map(renderColorSwatch)}
         </div>
 
-        {/* 4 Neon + 1 Special Rainbow */}
+        {/* 4 Distinct Accent + 1 Special Rainbow */}
         <div className="mt-2 grid grid-cols-5 gap-1.5">
-          {neon.map((c) => (
+          {accent.map((c) => (
             <div key={c.id} className="relative">
               {renderColorSwatch(c)}
-              <span className="pointer-events-none absolute -top-1 -right-1 px-1 rounded bg-cyan-400 text-[8px] font-black text-slate-950 uppercase">
-                Neon
-              </span>
             </div>
           ))}
           {special.map((c) => (

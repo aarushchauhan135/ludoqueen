@@ -164,58 +164,55 @@ export const TOKEN_COLORS: TokenColorConfig[] = [
     textOnColor: '#FFFFFF',
   },
 
-  // 4 Neon Colors (glowing bloom/outline)
+  // 4 Distinct Accent Colors (replaces duplicate neon variants; zero hue overlap with the 12 standard colors)
   {
-    id: 'neon-blue',
-    name: 'Neon Blue',
-    category: 'neon',
-    primary: '#00E5FF',
-    light: '#A5F3FC',
-    dark: '#0369A1',
-    rim: '#E0F2FE',
-    glow: 'rgba(0, 229, 255, 0.9)',
-    boardTint: '#00C8FF',
+    // Swapped in for Burnt Copper (#C86428), which overlapped Orange (#EA580C, dE00=6.7) and Brown (#9A5226, dE00=11.5)
+    id: 'chartreuse-lime',
+    name: 'Chartreuse Lime',
+    category: 'accent',
+    primary: '#C8EB1E',
+    light: '#EEFC88',
+    dark: '#5E7205',
+    rim: '#F4FBC2',
+    glow: 'rgba(200, 235, 30, 0.65)',
+    boardTint: '#B4D616',
+    textOnColor: '#1A2E05',
+  },
+  {
+    id: 'royal-maroon',
+    name: 'Royal Maroon',
+    category: 'accent',
+    primary: '#7A113A',
+    light: '#C83E70',
+    dark: '#3D071B',
+    rim: '#F4B0CB',
+    glow: 'rgba(200, 62, 112, 0.6)',
+    boardTint: '#8C1644',
+    textOnColor: '#FFFFFF',
+  },
+  {
+    id: 'arctic-mint',
+    name: 'Arctic Mint',
+    category: 'accent',
+    primary: '#5FF2C5',
+    light: '#C7FDEC',
+    dark: '#0E7B5F',
+    rim: '#CCFBF1',
+    glow: 'rgba(95, 242, 197, 0.65)',
+    boardTint: '#2EDBA8',
     textOnColor: '#042F2E',
-    isNeon: true,
   },
   {
-    id: 'neon-green',
-    name: 'Neon Green',
-    category: 'neon',
-    primary: '#39FF14',
-    light: '#B9FF9C',
-    dark: '#15803D',
-    rim: '#DCFCE7',
-    glow: 'rgba(57, 255, 20, 0.88)',
-    boardTint: '#22EE11',
-    textOnColor: '#052E16',
-    isNeon: true,
-  },
-  {
-    id: 'neon-pink',
-    name: 'Neon Pink',
-    category: 'neon',
-    primary: '#FF14BD',
-    light: '#FF9AE6',
-    dark: '#9D174D',
-    rim: '#FCE7F3',
-    glow: 'rgba(255, 20, 189, 0.9)',
-    boardTint: '#FF14BD',
-    textOnColor: '#FFFFFF',
-    isNeon: true,
-  },
-  {
-    id: 'neon-red',
-    name: 'Neon Red',
-    category: 'neon',
-    primary: '#FF2A55',
-    light: '#FF8AA2',
-    dark: '#9F1239',
-    rim: '#FFE4E6',
-    glow: 'rgba(255, 42, 85, 0.92)',
-    boardTint: '#FF2A55',
-    textOnColor: '#FFFFFF',
-    isNeon: true,
+    id: 'periwinkle-lavender',
+    name: 'Periwinkle Lavender',
+    category: 'accent',
+    primary: '#A594F9',
+    light: '#DDD6FE',
+    dark: '#4F42A3',
+    rim: '#EDE9FE',
+    glow: 'rgba(165, 148, 249, 0.65)',
+    boardTint: '#8E7BF0',
+    textOnColor: '#1E1B4B',
   },
 
   // 1 Special Rainbow
@@ -237,6 +234,22 @@ export const TOKEN_COLORS: TokenColorConfig[] = [
 export const TOKEN_COLOR_MAP: Record<TokenColorId, TokenColorConfig> = Object.fromEntries(
   TOKEN_COLORS.map((c) => [c.id, c])
 ) as Record<TokenColorId, TokenColorConfig>;
+
+export const DEFAULT_FALLBACK_COLOR: TokenColorId = 'red';
+
+export function isValidTokenColorId(color: unknown): color is TokenColorId {
+  return (
+    typeof color === 'string' &&
+    Object.prototype.hasOwnProperty.call(TOKEN_COLOR_MAP, color)
+  );
+}
+
+export function normalizeTokenColor(
+  color: unknown,
+  fallback: TokenColorId = DEFAULT_FALLBACK_COLOR
+): TokenColorId {
+  return isValidTokenColorId(color) ? color : fallback;
+}
 
 export const TOKEN_SHAPES: TokenShapeConfig[] = [
   { id: 'pawn', name: 'Classic Pawn', description: 'Glossy 3D sculpted Ludo cone' },

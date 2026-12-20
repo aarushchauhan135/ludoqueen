@@ -7,6 +7,8 @@ import {
   TOKEN_SHAPES,
   getSeatsForPlayerCount,
   isDomainIntroTheme,
+  isValidTokenColorId,
+  normalizeTokenColor,
 } from '../shared/constants';
 import {
   applyFreezeTarget,
@@ -163,7 +165,7 @@ export class RoomManager {
 
   private pickAvailableColor(room: InternalRoom, preferred: TokenColorId): TokenColorId {
     const taken = new Set(room.players.map((p) => p.color));
-    if (!taken.has(preferred) && TOKEN_COLORS.some((c) => c.id === preferred)) {
+    if (isValidTokenColorId(preferred) && !taken.has(preferred)) {
       return preferred;
     }
     const free = TOKEN_COLORS.find((c) => !taken.has(c.id));
@@ -196,7 +198,7 @@ export class RoomManager {
     const username = this.sanitizeUsername(input.username);
     const themeValid = BOARD_THEMES.some((t) => t.id === input.preferredTheme);
     const shapeValid = TOKEN_SHAPES.some((s) => s.id === input.preferredShape);
-    const colorValid = TOKEN_COLORS.some((c) => c.id === input.preferredColor);
+    const color = normalizeTokenColor(input.preferredColor);
     const gameMode = this.sanitizeGameMode(input.gameMode);
     const cutSound = this.sanitizeCutSound(input.cutSound);
 
@@ -208,7 +210,7 @@ export class RoomManager {
       isHost: true,
       isBot: false,
       seat: 0,
-      color: colorValid ? input.preferredColor : 'red',
+      color,
       shape: shapeValid ? input.preferredShape : 'crown',
       connected: true,
       hasCustomCutSound: Boolean(cutSound),
@@ -370,7 +372,7 @@ export class RoomManager {
     if (room.status !== 'lobby') return { ok: false, error: 'Match already started' };
 
     if (patch.color) {
-      if (!TOKEN_COLORS.some((c) => c.id === patch.color)) {
+      if (!isValidTokenColorId(patch.color)) {
         return { ok: false, error: 'Invalid token color' };
       }
       const conflict = room.players.find((p) => p.id !== player.id && p.color === patch.color);

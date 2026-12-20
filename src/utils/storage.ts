@@ -1,3 +1,4 @@
+import { normalizeTokenColor } from '@shared/constants';
 import type { AudioSettings, PlayerProfile } from '@shared/types';
 
 const KEYS = {
@@ -37,13 +38,21 @@ export function loadProfile(): PlayerProfile {
       return DEFAULT_PROFILE;
     }
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
-    return {
+    const preferredColor = normalizeTokenColor(
+      parsed.preferredColor,
+      DEFAULT_PROFILE.preferredColor
+    );
+    const profile: PlayerProfile = {
       username: parsed.username || DEFAULT_PROFILE.username,
       avatar: parsed.avatar || 'avatar-1',
-      preferredColor: parsed.preferredColor || 'red',
+      preferredColor,
       preferredShape: parsed.preferredShape || 'crown',
       preferredTheme: parsed.preferredTheme || 'royal-classic',
     };
+    if (parsed.preferredColor !== preferredColor) {
+      localStorage.setItem(KEYS.PROFILE, JSON.stringify(profile));
+    }
+    return profile;
   } catch {
     return DEFAULT_PROFILE;
   }

@@ -20,7 +20,7 @@ interface Token3DProps {
 
 /**
  * High-craft 3D sculpted Ludo token supporting 5 distinct shapes x 17 colors
- * (12 Standard, 4 Glowing Neon, and 1 Smooth Rainbow Hue-Cycling Spectrum).
+ * (12 Standard, 4 Distinct Accent, and 1 Smooth Rainbow Hue-Cycling Spectrum).
  * Centered inside a square 64x64 viewBox so the token & base sit dead-center on any tile.
  */
 export const Token3D: React.FC<Token3DProps> = ({
@@ -119,15 +119,6 @@ export const Token3D: React.FC<Token3DProps> = ({
         />
       )}
 
-      {/* Neon Outer Bloom Aura */}
-      {cfg.isNeon && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0.5 rounded-full blur-[5px] opacity-80"
-          style={{ background: cfg.primary }}
-        />
-      )}
-
       {/* Rainbow Prism Aura */}
       {cfg.isRainbow && (
         <span
@@ -143,9 +134,7 @@ export const Token3D: React.FC<Token3DProps> = ({
           cfg.isRainbow ? 'animate-rainbow-hue' : ''
         }`}
         style={{
-          filter: cfg.isNeon
-            ? `drop-shadow(0 0 6px ${cfg.glow}) drop-shadow(0 3px 3px rgba(0,0,0,0.55))`
-            : 'drop-shadow(0 2.5px 2.5px rgba(0,0,0,0.5))',
+          filter: 'drop-shadow(0 2.5px 2.5px rgba(0,0,0,0.5))',
         }}
       >
         <defs>
@@ -185,8 +174,8 @@ export const Token3D: React.FC<Token3DProps> = ({
           rx="21.5"
           ry="8.5"
           fill={`url(#plinth-${uid})`}
-          stroke={cfg.isNeon ? '#FFFFFF' : rim}
-          strokeWidth={cfg.isNeon ? '2' : '1.4'}
+          stroke={rim}
+          strokeWidth="1.4"
         />
         <ellipse
           cx="32"

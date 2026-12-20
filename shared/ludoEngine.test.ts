@@ -13,6 +13,8 @@ import {
   SAFE_TRACK_INDICES,
   TOKEN_COLORS,
   TOKEN_SHAPES,
+  isValidTokenColorId,
+  normalizeTokenColor,
 } from './constants';
 import {
   applyFreezeTarget,
@@ -40,7 +42,20 @@ import {
 } from './onlineModes';
 
 // Verify asset catalogs meet exact specification counts
-assert.equal(TOKEN_COLORS.length, 17, 'Expected 17 token colors (12 standard + 4 neon + 1 rainbow)');
+assert.equal(TOKEN_COLORS.length, 17, 'Expected 17 token colors (12 standard + 4 distinct accent + 1 rainbow)');
+assert.equal(new Set(TOKEN_COLORS.map((c) => c.id)).size, 17, 'Expected all 17 token color IDs to be unique');
+for (const removed of ['neon-red', 'neon-green', 'neon-pink', 'neon-blue']) {
+  assert.ok(!TOKEN_COLORS.some((c) => c.id === removed), `Removed neon color ${removed} must not remain`);
+  assert.equal(isValidTokenColorId(removed), false, `${removed} must be rejected as invalid`);
+  assert.equal(normalizeTokenColor(removed), 'red', `${removed} must fall back safely to red`);
+}
+for (const added of ['chartreuse-lime', 'royal-maroon', 'arctic-mint', 'periwinkle-lavender']) {
+  assert.ok(TOKEN_COLORS.some((c) => c.id === added), `New distinct color ${added} must be present`);
+  assert.equal(isValidTokenColorId(added), true, `${added} must be valid`);
+  assert.equal(normalizeTokenColor(added), added, `${added} must be preserved`);
+}
+assert.equal(normalizeTokenColor('__proto__'), 'red', 'Prototype keys must fall back safely');
+assert.equal(normalizeTokenColor(undefined), 'red', 'Undefined color must fall back safely');
 assert.equal(TOKEN_SHAPES.length, 5, 'Expected 5 token shapes');
 assert.equal(BOARD_THEMES.length, 8, 'Expected 8 board themes (5 royal + 3 JJK)');
 assert.equal(EMOJI_REACTIONS.length, 5, 'Expected 5 emoji reactions');
@@ -65,7 +80,7 @@ assert.equal(getOuterTrackIndex(3, 50), 37); // (7,14)
 // Test 1: Roll 6 exits yard + grants bonus turn
 const state = createInitialGameState('offline', 'royal-classic', [
   { id: 'p1', username: 'A', avatar: 'avatar-1', isBot: false, seat: 0, color: 'red', shape: 'crown' },
-  { id: 'p2', username: 'B', avatar: 'avatar-2', isBot: true, seat: 2, color: 'neon-blue', shape: 'gem' },
+  { id: 'p2', username: 'B', avatar: 'avatar-2', isBot: true, seat: 2, color: 'arctic-mint', shape: 'gem' },
 ]);
 
 const r1 = applyRoll(state, 'p1', 3);
@@ -90,7 +105,7 @@ assert.equal(state.currentTurnSeat, 0);
 // Test 3: Capture opponent on non-safe tile + bonus turn, and protect on safe star tile
 const capState = createInitialGameState('online', 'neon-cyber', [
   { id: 'p1', username: 'Attacker', avatar: 'avatar-1', isBot: false, seat: 0, color: 'rainbow', shape: 'crown' },
-  { id: 'p2', username: 'Victim', avatar: 'avatar-2', isBot: false, seat: 2, color: 'neon-pink', shape: 'star' },
+  { id: 'p2', username: 'Victim', avatar: 'avatar-2', isBot: false, seat: 2, color: 'periwinkle-lavender', shape: 'star' },
 ]);
 // Put p1 at progress 1 (track 1), p2 at track 3 (for p2 seat 2 start=26, progress=29 -> 55%52=3)
 capState.players[0].tokens[0].progress = 1;
@@ -145,8 +160,8 @@ const revState = createInitialGameState(
   'offline',
   'shibuya-incident',
   [
-    { id: 'r1', username: 'Gojo', avatar: 'jjk-gojo', isBot: false, seat: 0, color: 'neon-blue', shape: 'crown' },
-    { id: 'r2', username: 'Sukuna', avatar: 'jjk-sukuna', isBot: true, seat: 2, color: 'neon-red', shape: 'star' },
+    { id: 'r1', username: 'Gojo', avatar: 'jjk-gojo', isBot: false, seat: 0, color: 'arctic-mint', shape: 'crown' },
+    { id: 'r2', username: 'Sukuna', avatar: 'jjk-sukuna', isBot: true, seat: 2, color: 'royal-maroon', shape: 'star' },
   ],
   'reverse-cursed'
 );
@@ -440,8 +455,8 @@ const chaos = createInitialGameState(
   'online',
   'infinite-void',
   [
-    { id: 'h1', username: 'Setter', avatar: 'jjk-maki', isBot: false, seat: 0, color: 'neon-pink', shape: 'star' },
-    { id: 'h2', username: 'Runner', avatar: 'jjk-nobara', isBot: false, seat: 2, color: 'neon-blue', shape: 'gem' },
+    { id: 'h1', username: 'Setter', avatar: 'jjk-maki', isBot: false, seat: 0, color: 'periwinkle-lavender', shape: 'star' },
+    { id: 'h2', username: 'Runner', avatar: 'jjk-nobara', isBot: false, seat: 2, color: 'chartreuse-lime', shape: 'gem' },
   ],
   'board-chaos'
 );

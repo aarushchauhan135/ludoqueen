@@ -69,10 +69,12 @@ assert.notEqual(
 const dupColorRes = rm.updateCustomization('sock-p2', { color: 'rainbow' });
 assert.equal(dupColorRes.ok, false);
 
-// 5. Picking a free color succeeds
-const freeColorRes = rm.updateCustomization('sock-p2', { color: 'neon-blue' });
+// 5. Picking a free new distinct color succeeds, and removed neon colors are rejected
+const removedNeonRes = rm.updateCustomization('sock-p2', { color: 'neon-blue' as any });
+assert.equal(removedNeonRes.ok, false);
+const freeColorRes = rm.updateCustomization('sock-p2', { color: 'arctic-mint' });
 assert.equal(freeColorRes.ok, true);
-assert.equal(room.players[1].color, 'neon-blue');
+assert.equal(room.players[1].color, 'arctic-mint');
 
 // 6. Start game with 2 players maps to opposite seats [0, 2]
 const startOk = rm.startGame('sock-host');
@@ -135,7 +137,7 @@ const jjkRoom = rm.createRoom({
   socketId: 'sock-jjk-1',
   username: 'Satoru',
   avatar: 'jjk-gojo',
-  preferredColor: 'neon-blue',
+  preferredColor: 'arctic-mint',
   preferredShape: 'crown',
   preferredTheme: 'infinite-void',
   gameMode: 'tag-team-2v2',
@@ -153,7 +155,7 @@ rm.joinRoom({
   socketId: 'sock-jjk-2',
   username: 'Sukuna',
   avatar: 'jjk-sukuna',
-  preferredColor: 'neon-red',
+  preferredColor: 'royal-maroon',
   preferredShape: 'star',
   cutSound: null,
 });
@@ -196,7 +198,7 @@ const gRoom = rm.createRoom({
   socketId: 'sock-g1',
   username: 'Hakari',
   avatar: 'jjk-gojo',
-  preferredColor: 'neon-green',
+  preferredColor: 'chartreuse-lime',
   preferredShape: 'crown',
   preferredTheme: 'shibuya-incident',
   gameMode: 'gamble',
@@ -208,7 +210,7 @@ rm.joinRoom({
   socketId: 'sock-g2',
   username: 'Kashimo',
   avatar: 'jjk-naoya',
-  preferredColor: 'neon-blue',
+  preferredColor: 'arctic-mint',
   preferredShape: 'gem',
   cutSound: null,
 });
@@ -232,5 +234,30 @@ const autoBet = rm.autoResolveTimeout(gRoom.code);
 assert.equal(autoBet?.kind, 'state');
 assert.equal(gRoom.game?.phase, 'WAIT_ROLL');
 assert.ok(typeof gRoom.game?.gambleBets?.['g2'] === 'number', 'Timeout auto-places random bet');
+
+// 11. Removed neon colors fall back safely on room creation and join
+const legacyRoom = rm.createRoom({
+  playerId: 'leg-1',
+  socketId: 'sock-leg-1',
+  username: 'LegacyHost',
+  avatar: 'avatar-1',
+  preferredColor: 'neon-red' as any,
+  preferredShape: 'pawn',
+  preferredTheme: 'royal-classic',
+});
+assert.equal(legacyRoom.players[0].color, 'red', 'Removed neon color on createRoom must fall back to red');
+rm.joinRoom({
+  code: legacyRoom.code,
+  viaTap: true,
+  playerId: 'leg-2',
+  socketId: 'sock-leg-2',
+  username: 'LegacyGuest',
+  avatar: 'avatar-2',
+  preferredColor: 'neon-pink' as any,
+  preferredShape: 'gem',
+  cutSound: null,
+});
+assert.notEqual(legacyRoom.players[1].color, 'neon-pink', 'Removed neon color on joinRoom must be replaced');
+assert.notEqual(legacyRoom.players[1].color, legacyRoom.players[0].color, 'Fallback color must stay unique');
 
 console.log('All JJK & multi-mode RoomManager assertions passed!');

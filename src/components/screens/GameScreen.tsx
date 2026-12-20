@@ -1580,7 +1580,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           : game.diceValue;
     const canRollThisPod =
       isTurn && canHumanInteractSeat === seat && game.phase === 'WAIT_ROLL' && !rollHold;
-    const colorCfg = TOKEN_COLOR_MAP[p.color];
+    const colorCfg = TOKEN_COLOR_MAP[p.color] || TOKEN_COLOR_MAP.red;
     const roomPlayer = room?.players.find((rp) => rp.id === p.id);
     const speaking = Boolean(voice.speakingPlayerIds[p.id] || roomPlayer?.isSpeaking);
     const muted = mode === 'online' && (p.id === selfPlayerId ? voice.isMuted : roomPlayer?.isMuted);

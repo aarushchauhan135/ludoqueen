@@ -36,7 +36,7 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
   activeEmoji = null,
   onClick,
 }) => {
-  const colorCfg = colorId ? TOKEN_COLOR_MAP[colorId] : null;
+  const colorCfg = colorId ? TOKEN_COLOR_MAP[colorId] || TOKEN_COLOR_MAP.red : null;
   const emojiInfo = activeEmoji ? EMOJI_MAP[activeEmoji.emoji] : null;
   const isRevenge = activeEmoji?.emoji === 'revenge';
 
@@ -77,7 +77,6 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
             : colorCfg
               ? colorCfg.primary
               : '#FBBF24',
-          boxShadow: colorCfg?.isNeon ? `0 0 12px ${colorCfg.glow}` : undefined,
         }}
       >
         <AvatarGraphic avatar={avatar} username={username} />

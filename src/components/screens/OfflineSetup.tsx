@@ -10,6 +10,7 @@ import {
   TOKEN_COLOR_MAP,
   TOKEN_SHAPES,
   getSeatsForPlayerCount,
+  normalizeTokenColor,
 } from '@shared/constants';
 import type {
   BoardThemeId,
@@ -142,7 +143,7 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
   const activeSlots = useMemo(() => {
     const used = new Set<TokenColorId>();
     return slots.slice(0, totalParticipants).map((slot, idx) => {
-      let color = slot.color;
+      let color = normalizeTokenColor(slot.color);
       if (used.has(color)) {
         const free = TOKEN_COLORS.find((c) => !used.has(c.id));
         color = free ? free.id : color;
@@ -387,7 +388,7 @@ export const OfflineSetup: React.FC<OfflineSetupProps> = ({
       <motion.div layout className="royal-panel rounded-3xl p-4 space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {activeSlots.map((slot, idx) => {
-            const c = TOKEN_COLOR_MAP[slot.color];
+            const c = TOKEN_COLOR_MAP[slot.color] || TOKEN_COLOR_MAP.red;
             const selected = idx === safeEditingIdx;
             return (
               <button

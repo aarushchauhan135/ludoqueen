@@ -12,9 +12,13 @@ export type StandardColorId =
   | 'orange'
   | 'turquoise';
 
-export type NeonColorId = 'neon-blue' | 'neon-green' | 'neon-pink' | 'neon-red';
+export type AccentColorId =
+  | 'chartreuse-lime'
+  | 'royal-maroon'
+  | 'arctic-mint'
+  | 'periwinkle-lavender';
 
-export type TokenColorId = StandardColorId | NeonColorId | 'rainbow';
+export type TokenColorId = StandardColorId | AccentColorId | 'rainbow';
 
 export type TokenShapeId = 'pawn' | 'crown' | 'star' | 'gem' | 'shield';
 
@@ -70,7 +74,7 @@ export type LawId =
 export interface TokenColorConfig {
   id: TokenColorId;
   name: string;
-  category: 'standard' | 'neon' | 'special';
+  category: 'standard' | 'accent' | 'special';
   primary: string;
   light: string;
   dark: string;
@@ -78,7 +82,6 @@ export interface TokenColorConfig {
   glow: string;
   boardTint: string;
   textOnColor: string;
-  isNeon?: boolean;
   isRainbow?: boolean;
 }
 

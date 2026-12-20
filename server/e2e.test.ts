@@ -80,7 +80,7 @@ async function main() {
           playerId: 'guest-e2e',
           username: 'QueenGuest',
           avatar: 'avatar-4',
-          preferredColor: 'neon-blue',
+          preferredColor: 'arctic-mint',
           preferredShape: 'gem',
         },
         res

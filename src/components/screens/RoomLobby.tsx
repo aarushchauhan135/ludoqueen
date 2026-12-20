@@ -249,7 +249,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             );
           }
 
-          const c = TOKEN_COLOR_MAP[p.color];
+          const c = TOKEN_COLOR_MAP[p.color] || TOKEN_COLOR_MAP.red;
           const shapeName = TOKEN_SHAPES.find((s) => s.id === p.shape)?.name ?? 'Pawn';
           const speaking = Boolean(voice.speakingPlayerIds[p.id] || p.isSpeaking);
 

@@ -106,7 +106,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
   const getSeatColor = (seat: SeatIndex) => {
     const p = seatPlayerMap[seat];
-    return TOKEN_COLOR_MAP[p?.color ?? DEFAULT_SEAT_COLORS[seat]];
+    return TOKEN_COLOR_MAP[p?.color ?? DEFAULT_SEAT_COLORS[seat]] || TOKEN_COLOR_MAP.red;
   };
 
   // In 2v2 Partner Carry, legal tokens belong to the carried teammate's seat
@@ -415,13 +415,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 style={{
                   backgroundColor: bg,
                   borderColor,
-                  boxShadow: seatColor?.isNeon
-                    ? `inset 0 0 8px rgba(255,255,255,0.45)`
-                    : isRune
-                      ? 'inset 0 0 10px rgba(192,132,252,0.85)'
-                      : theme.ambientStyle === 'shibuya' && coloredSeat !== undefined
-                        ? 'inset 0 0 6px rgba(0,245,255,0.55)'
-                        : undefined,
+                  boxShadow: isRune
+                    ? 'inset 0 0 10px rgba(192,132,252,0.85)'
+                    : theme.ambientStyle === 'shibuya' && coloredSeat !== undefined
+                      ? 'inset 0 0 6px rgba(0,245,255,0.55)'
+                      : undefined,
                 }}
               >
                 {/* Start Tile Star */}
