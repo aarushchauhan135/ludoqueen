@@ -19,6 +19,8 @@ import type {
   TokenColorId,
   TokenShapeId,
 } from '../shared/types';
+import { renderAdminPage } from './adminPage';
+import { ServerObservability, verifyAdminKey } from './observability';
 import { RoomManager, sanitizeRoomForRecipient, type InternalRoom } from './roomManager';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -46,7 +48,31 @@ const io = new Server(server, {
   maxHttpBufferSize: 5e6, // 5MB to comfortably allow compressed avatars & custom <=6s cut audio
 });
 
-const rooms = new RoomManager();
+const observability = new ServerObservability();
+const rooms = new RoomManager({
+  onMatchCompleted: ({ roomCode, mode, durationMs }) => {
+    observability.recordMatchCompleted(roomCode, mode, durationMs);
+  },
+  onRoomClosed: ({ roomCode, reason }) => {
+    observability.recordRoomClosed(roomCode, reason);
+  },
+});
+
+const adminPageHtml = renderAdminPage();
+
+function getOnlineCount(): number {
+  return io.of('/').sockets.size;
+}
+
+const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+const heartbeatTimer = setInterval(() => {
+  const online = getOnlineCount();
+  if (online <= 0) return;
+  const snapshotRooms = rooms.listAdminRooms();
+  const playingRooms = snapshotRooms.filter((r) => r.status === 'playing').length;
+  observability.logHeartbeat(online, snapshotRooms.length, playingRooms);
+}, HEARTBEAT_INTERVAL_MS);
+heartbeatTimer.unref();
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -56,10 +82,49 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/api/admin/stats', (req, res) => {
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+  });
+
+  const auth = verifyAdminKey(req.header('x-admin-key'), process.env.ADMIN_KEY);
+  if (auth === 'unconfigured') {
+    res.status(503).json({
+      error:
+        'ADMIN_KEY is not configured on the server. Set the ADMIN_KEY environment variable in Render to enable /api/admin/stats.',
+    });
+    return;
+  }
+  if (auth === 'unauthorized') {
+    res.status(401).json({ error: 'Invalid or missing admin key.' });
+    return;
+  }
+
+  res.json(observability.getSnapshot(getOnlineCount(), rooms.listAdminRooms()));
+});
+
+app.get(['/admin', '/admin/'], (_req, res) => {
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+  });
+  res.status(200).type('html').send(adminPageHtml);
+});
+
 // Serve built production frontend when dist exists
 if (fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   app.use(express.static(DIST_DIR));
-  app.get('*', (_req, res) => {
+  app.get('*', (req, res) => {
+    if (req.path.startsWith('/api/')) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
     res.sendFile(path.join(DIST_DIR, 'index.html'));
   });
 }
@@ -198,6 +263,8 @@ function scheduleRoomTimers(room: InternalRoom | null) {
 }
 
 io.on('connection', (socket) => {
+  observability.recordConnection(getOnlineCount());
+
   // Send live active rooms immediately on connect
   socket.emit('rooms:list', rooms.listPublicRooms());
 
@@ -227,6 +294,12 @@ io.on('connection', (socket) => {
         socketId: socket.id,
       });
       socket.join(room.code);
+      observability.recordRoomCreated(
+        room.code,
+        room.gameMode,
+        room.players[0]?.username ?? payload.username,
+        rooms.getRoomCount()
+      );
       broadcastRoomList();
       const safeRoom = sanitizeRoomForRecipient(room, payload.playerId);
       ack?.({ ok: true, room: safeRoom });
@@ -260,6 +333,15 @@ io.on('connection', (socket) => {
         return;
       }
       socket.join(res.room.code);
+      if (!res.reconnected) {
+        const joinedPlayer = res.room.players.find((p) => p.id === payload.playerId);
+        observability.recordRoomJoined(
+          res.room.code,
+          res.room.gameMode,
+          joinedPlayer?.username ?? payload.username,
+          res.room.players.length
+        );
+      }
       broadcastRoomList();
       ack?.({
         ok: true,
@@ -335,6 +417,7 @@ io.on('connection', (socket) => {
       return;
     }
     emitRoomUpdated(res.room);
+    observability.recordMatchStarted(res.room.code, res.room.gameMode, res.room.players.length);
     for (const p of res.room.players) {
       if (p.socketId) {
         io.to(p.socketId).emit('game:started', sanitizeRoomForRecipient(res.room, p.id));
@@ -352,6 +435,7 @@ io.on('connection', (socket) => {
       return;
     }
     clearRoomTimer(res.room.code);
+    observability.recordRoomReturnedLobby(res.room.code, res.room.gameMode);
     emitRoomUpdated(res.room);
     broadcastRoomList();
     ack?.({ ok: true });
@@ -763,6 +847,7 @@ io.on('connection', (socket) => {
       }
       broadcastRoomList();
     }
+    observability.recordDisconnection(getOnlineCount());
   });
 });
 

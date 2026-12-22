@@ -60,15 +60,22 @@ import type {
   TokenColorId,
   TokenShapeId,
 } from '../shared/types';
+import type { AdminRoomSnapshot } from './observability';
 
 const MAX_CUT_SOUND_DATA_URL_LENGTH = 2_600_000; // ~1.9MB binary base64 limit
 const MAX_AVATAR_DATA_URL_LENGTH = 220_000;
 
 export interface InternalRoom extends RoomState {
   createdAt: number;
+  matchStartedAt?: number | null;
   chatHistory: ChatMessage[];
   /** Strictly server-side hidden Gamble Mode weights per player (NEVER sent to clients!) */
   gambleWeights?: Record<string, DiceWeights>;
+}
+
+export interface RoomLifecycleHooks {
+  onMatchCompleted?: (info: { roomCode: string; mode: GameModeId; durationMs: number }) => void;
+  onRoomClosed?: (info: { roomCode: string; reason: 'empty' | 'finished' }) => void;
 }
 
 export function sanitizeRoomForRecipient(room: InternalRoom, recipientPlayerId: string): RoomState {
@@ -103,6 +110,23 @@ export interface JoinRoomInput {
 export class RoomManager {
   private rooms = new Map<string, InternalRoom>();
   private socketToRoom = new Map<string, { code: string; playerId: string }>();
+
+  constructor(private hooks?: RoomLifecycleHooks) {}
+
+  private markMatchFinished(room: InternalRoom): void {
+    if (room.status === 'finished') return;
+    room.status = 'finished';
+    const durationMs =
+      typeof room.matchStartedAt === 'number'
+        ? Math.max(0, Date.now() - room.matchStartedAt)
+        : 0;
+    room.matchStartedAt = null;
+    this.hooks?.onMatchCompleted?.({
+      roomCode: room.code,
+      mode: room.gameMode,
+      durationMs,
+    });
+  }
 
   public generateRoomCode(): string {
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -240,7 +264,9 @@ export class RoomManager {
     return room;
   }
 
-  public joinRoom(input: JoinRoomInput): { ok: true; room: InternalRoom } | { ok: false; error: string; code?: string } {
+  public joinRoom(
+    input: JoinRoomInput
+  ): { ok: true; room: InternalRoom; reconnected?: boolean } | { ok: false; error: string; code?: string } {
     const normalizedCode = (input.code || '').trim().toUpperCase();
     const room = this.rooms.get(normalizedCode);
     if (!room) {
@@ -256,7 +282,7 @@ export class RoomManager {
       existing.socketId = input.socketId;
       existing.connected = true;
       this.socketToRoom.set(input.socketId, { code: room.code, playerId: existing.id });
-      return { ok: true, room };
+      return { ok: true, room, reconnected: true };
     }
 
     if (room.status !== 'lobby') {
@@ -303,7 +329,7 @@ export class RoomManager {
 
     room.players.push(player);
     this.socketToRoom.set(input.socketId, { code: room.code, playerId: player.id });
-    return { ok: true, room };
+    return { ok: true, room, reconnected: false };
   }
 
   public getRoomBySocket(socketId: string): { room: InternalRoom; player: RoomPlayer } | null {
@@ -321,6 +347,32 @@ export class RoomManager {
 
   public getRoom(code: string): InternalRoom | undefined {
     return this.rooms.get(code.toUpperCase());
+  }
+
+  public getRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  public listAdminRooms(): AdminRoomSnapshot[] {
+    const rank: Record<AdminRoomSnapshot['status'], number> = {
+      playing: 0,
+      lobby: 1,
+      finished: 2,
+    };
+    const list: AdminRoomSnapshot[] = [];
+    for (const room of this.rooms.values()) {
+      list.push({
+        roomCode: room.code,
+        mode: room.gameMode,
+        status: room.status,
+        playerCount: room.players.length,
+        maxPlayers: 4,
+        isLocked: room.isLocked,
+        theme: room.theme,
+        createdAt: room.createdAt,
+      });
+    }
+    return list.sort((a, b) => rank[a.status] - rank[b.status] || b.createdAt - a.createdAt);
   }
 
   public listPublicRooms(): PublicRoomSummary[] {
@@ -447,6 +499,7 @@ export class RoomManager {
     });
 
     room.status = 'playing';
+    room.matchStartedAt = Date.now();
     room.game = createInitialGameState(
       'online',
       room.theme,
@@ -575,7 +628,7 @@ export class RoomManager {
     try {
       const result = applyMove(ctx.room.game, ctx.player.id, tokenId);
       if (result.gameOver) {
-        ctx.room.status = 'finished';
+        this.markMatchFinished(ctx.room);
       }
       return { ok: true, room: ctx.room, result };
     } catch (err) {
@@ -747,7 +800,7 @@ export class RoomManager {
     if (!ctx || !ctx.room.game) return { ok: false, error: 'No active game' };
     try {
       const res = resolveBluffCall(ctx.room.game, ctx.player.id);
-      if (res.gameOver) ctx.room.status = 'finished';
+      if (res.gameOver) this.markMatchFinished(ctx.room);
       return { ok: true, room: ctx.room, outcome: res.outcome, cutSoundOwnerId: res.cutSoundOwnerId };
     } catch (err) {
       return { ok: false, error: (err as Error).message };
@@ -838,7 +891,7 @@ export class RoomManager {
     // Liar's Dice: 3s CALL BLUFF! window expires -> move stands!
     if (game.phase === 'WAIT_BLUFF' && game.pendingBluff && now >= game.pendingBluff.deadline - 50) {
       const res = resolveBluffTimeout(game);
-      if (res.gameOver) room.status = 'finished';
+      if (res.gameOver) this.markMatchFinished(room);
       return { kind: 'bluff', room, outcome: res.outcome, cutSoundOwnerId: res.cutSoundOwnerId };
     }
 
@@ -857,7 +910,7 @@ export class RoomManager {
       }
       const tokenId = chooseSmartBotToken(game, actor.id);
       const result = applyMove(game, actor.id, tokenId);
-      if (result.gameOver) room.status = 'finished';
+      if (result.gameOver) this.markMatchFinished(room);
       return { kind: 'move', room, result };
     }
 
@@ -869,6 +922,7 @@ export class RoomManager {
     if (!ctx) return { ok: false, error: 'Room not found' };
     if (!ctx.player.isHost) return { ok: false, error: 'Only host can return room to lobby' };
     ctx.room.status = 'lobby';
+    ctx.room.matchStartedAt = null;
     ctx.room.game = null;
     ctx.room.players.forEach((p, idx) => {
       p.seat = idx as SeatIndex;
@@ -896,7 +950,9 @@ export class RoomManager {
       room.players.splice(idx, 1);
 
       if (room.players.length === 0) {
+        const reason: 'empty' | 'finished' = room.status === 'finished' ? 'finished' : 'empty';
         this.rooms.delete(room.code);
+        this.hooks?.onRoomClosed?.({ roomCode: room.code, reason });
         return { roomCode: room.code, room: null, removedPlayerId: leaving.id };
       }
 
@@ -919,7 +975,7 @@ export class RoomManager {
             room.game.finishedOrder.push(gp.id);
             gp.finishedRank = room.game.finishedOrder.length;
             room.game.phase = 'GAME_OVER';
-            room.status = 'finished';
+            this.markMatchFinished(room);
             room.game.lastEventText = `${leaving.username} left — ${remaining[0]?.username ?? 'Player'} wins!`;
           } else {
             gp.finishedRank = 4;
