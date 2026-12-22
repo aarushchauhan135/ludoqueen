@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { HelpCircle, Music, Play, RotateCcw, ShieldCheck, Sparkles, Upload, Volume2, VolumeX, X } from 'lucide-react';
 import type { AudioSettings } from '@shared/types';
 import { soundEngine } from '@/audio/soundEngine';
+import { ModSettingsSection } from '@mod';
 import { GlossyButton } from '@/components/ui/GlossyButton';
 
 interface SettingsModalProps {
@@ -250,6 +251,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <p>• Tap Help to inspect all 8 modes, voice chat, emojis &amp; custom cut audio.</p>
           </div>
         </div>
+
+        {ModSettingsSection && <ModSettingsSection />}
 
         <GlossyButton variant="gold" size="lg" className="w-full" onClick={onClose}>
           Done

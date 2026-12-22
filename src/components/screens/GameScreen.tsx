@@ -80,6 +80,11 @@ import type {
 } from '@shared/types';
 import type { Socket } from 'socket.io-client';
 import type { VoiceChatState } from '@/webrtc/useVoiceChat';
+import {
+  consumeOfflineQueuedRoll,
+  handleOwnOnlineRollConsumed,
+  ModDiceStrip,
+} from '@mod';
 import { soundEngine } from '@/audio/soundEngine';
 import { LudoBoard, type CutBurstEffect, type HopOverride } from '@/components/board/LudoBoard';
 import { DomainIntroOverlay } from '@/components/DomainIntroOverlay';
@@ -547,6 +552,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       validTokenIds?: number[];
     }) => {
       clearPendingAction();
+      if (result.playerId === selfPlayerId) {
+        handleOwnOnlineRollConsumed();
+      }
       animChainRef.current = animChainRef.current
         .catch(() => {})
         .then(async () => {
@@ -821,7 +829,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         setRollingSeat(null);
 
         const next = structuredClone(currentState);
-        const result = applyRoll(next, playerId);
+        const offlineForcedDice = consumeOfflineQueuedRoll(currentState.gameMode);
+        const result = applyRoll(next, playerId, offlineForcedDice);
 
         if (result.runeFlipped) {
           soundEngine.playRuneFlip();
@@ -2486,6 +2495,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             );
           })}
         </div>
+      )}
+
+      {ModDiceStrip && (
+        <ModDiceStrip
+          visible={
+            canHumanInteractSeat !== null &&
+            game.phase === 'WAIT_ROLL' &&
+            Boolean(
+              currentPlayer &&
+                (mode === 'offline' ? !currentPlayer.isBot : currentPlayer.id === selfPlayerId)
+            )
+          }
+          isOnline={mode === 'online'}
+          gameMode={gameMode}
+          consecutiveSixes={game.consecutiveSixes}
+          hasSignFlip={isReverseMode && Boolean(currentPlayer?.nextRollSignFlip)}
+        />
       )}
 
       {/* Bottom Quick Controls: Fixed 5 Swappable Emojis + Expandable Dropdown + Roll Button */}

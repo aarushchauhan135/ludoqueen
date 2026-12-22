@@ -36,6 +36,7 @@ import {
   saveAudioSettings,
   saveProfile,
 } from '@/utils/storage';
+import { ModSocketSync } from '@mod';
 import { useVoiceChat, type RemoteVoiceStream } from '@/webrtc/useVoiceChat';
 
 type Screen = 'menu' | 'offline-setup' | 'online-browser' | 'room-lobby' | 'game';
@@ -565,6 +566,14 @@ export const App: React.FC = () => {
         selfPlayerId={playerId}
         onSendMessage={handleSendChat}
       />
+
+      {ModSocketSync && (
+        <ModSocketSync
+          socket={socket}
+          roomCode={activeRoom?.code ?? null}
+          gameTurnSeq={activeRoom?.game?.turnSeq ?? offlineInitialGame?.turnSeq ?? null}
+        />
+      )}
 
       {/* Mounted hidden <audio autoPlay playsInline /> elements for cross-device WebRTC voice playback */}
       {inOnlineRoom &&

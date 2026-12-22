@@ -543,7 +543,8 @@ export class RoomManager {
 
   public rollDice(
     socketId: string,
-    meta?: { roomCode?: string; playerId?: string; seatIndex?: SeatIndex }
+    meta?: { roomCode?: string; playerId?: string; seatIndex?: SeatIndex },
+    overrideDice?: number
   ):
     | { ok: true; room: InternalRoom; result: _RollResult; privateFeedback?: Array<{ playerId: string; kind: 'jackpot' | 'nerf'; message: string }> }
     | { ok: false; error: string } {
@@ -560,6 +561,12 @@ export class RoomManager {
     }
     try {
       const game = ctx.room.game;
+      const isValidOverride =
+        typeof overrideDice === 'number' &&
+        Number.isInteger(overrideDice) &&
+        (game.gameMode === 'reverse-cursed'
+          ? overrideDice >= -6 && overrideDice <= 6
+          : overrideDice >= 1 && overrideDice <= 6);
       let forcedDice: number | undefined;
       if (game.gameMode === 'gamble') {
         ctx.room.gambleWeights = ctx.room.gambleWeights ?? {};
@@ -570,9 +577,11 @@ export class RoomManager {
         if (gamePlayer && hasNoActiveTokensOnBoard(gamePlayer)) {
           effectiveWeights[5] = effectiveWeights[5] * 2;
         }
-        forcedDice = weightedRollDie(effectiveWeights);
+        forcedDice = isValidOverride ? overrideDice : weightedRollDie(effectiveWeights);
         // Reset active player's weights back to [1,1,1,1,1,1] immediately after using them
         ctx.room.gambleWeights[ctx.player.id] = createInitialDiceWeights();
+      } else if (isValidOverride) {
+        forcedDice = overrideDice;
       }
 
       const result: RollResult = applyRoll(game, ctx.player.id, forcedDice);

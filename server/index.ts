@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import cors from 'cors';
 import express from 'express';
 import fs from 'node:fs';
@@ -174,6 +175,35 @@ function emitPrivateGambleFeedback(
 
 const roomTimers = new Map<string, NodeJS.Timeout>();
 
+interface QueuedModRoll {
+  value: number;
+  pin: boolean;
+}
+
+const modQueuedRolls = new Map<string, QueuedModRoll>();
+
+function verifyModKey(provided: unknown): boolean {
+  const expected = process.env.MOD_KEY;
+  if (!expected || expected.trim().length === 0) return false;
+  if (typeof provided !== 'string' || provided.length === 0) return false;
+  const providedBuf = Buffer.from(provided, 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
+function isValidModRollValue(value: unknown, mode: GameModeId | undefined): value is number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return false;
+  if (mode === 'reverse-cursed') return value >= -6 && value <= 6;
+  return value >= 1 && value <= 6;
+}
+
+function clearRoomModRolls(room: InternalRoom): void {
+  for (const p of room.players) {
+    if (p.socketId) modQueuedRolls.delete(p.socketId);
+  }
+}
+
 function clearRoomTimer(code: string) {
   const existing = roomTimers.get(code);
   if (existing) {
@@ -293,6 +323,7 @@ io.on('connection', (socket) => {
         ...payload,
         socketId: socket.id,
       });
+      modQueuedRolls.delete(socket.id);
       socket.join(room.code);
       observability.recordRoomCreated(
         room.code,
@@ -332,6 +363,7 @@ io.on('connection', (socket) => {
         ack?.({ ok: false, error: res.error, code: res.code });
         return;
       }
+      modQueuedRolls.delete(socket.id);
       socket.join(res.room.code);
       if (!res.reconnected) {
         const joinedPlayer = res.room.players.find((p) => p.id === payload.playerId);
@@ -353,6 +385,7 @@ io.on('connection', (socket) => {
   );
 
   socket.on('room:leave', (ack?: (res: { ok: boolean }) => void) => {
+    modQueuedRolls.delete(socket.id);
     const info = rooms.leaveBySocket(socket.id, false);
     if (info) {
       socket.leave(info.roomCode);
@@ -416,6 +449,7 @@ io.on('connection', (socket) => {
       ack?.({ ok: false, error: res.error });
       return;
     }
+    clearRoomModRolls(res.room);
     emitRoomUpdated(res.room);
     observability.recordMatchStarted(res.room.code, res.room.gameMode, res.room.players.length);
     for (const p of res.room.players) {
@@ -435,11 +469,39 @@ io.on('connection', (socket) => {
       return;
     }
     clearRoomTimer(res.room.code);
+    clearRoomModRolls(res.room);
     observability.recordRoomReturnedLobby(res.room.code, res.room.gameMode);
     emitRoomUpdated(res.room);
     broadcastRoomList();
     ack?.({ ok: true });
   });
+
+  socket.on(
+    'mod:setNextRoll',
+    (
+      payload: { key?: string; value?: number | null; pin?: boolean } | null | undefined,
+      ack?: (res: { ok: true }) => void
+    ) => {
+      if (!payload || !verifyModKey(payload.key)) {
+        return;
+      }
+      if (payload.value === null || payload.value === undefined) {
+        modQueuedRolls.delete(socket.id);
+        ack?.({ ok: true });
+        return;
+      }
+      const ctx = rooms.getRoomBySocket(socket.id);
+      const activeMode = ctx?.room.game?.gameMode ?? ctx?.room.gameMode;
+      if (!ctx || !isValidModRollValue(payload.value, activeMode)) {
+        return;
+      }
+      modQueuedRolls.set(socket.id, {
+        value: payload.value,
+        pin: Boolean(payload.pin),
+      });
+      ack?.({ ok: true });
+    }
+  );
 
   socket.on(
     'game:roll',
@@ -451,10 +513,17 @@ io.on('connection', (socket) => {
     ) => {
       const ack = typeof payloadOrAck === 'function' ? payloadOrAck : maybeAck;
       const meta = typeof payloadOrAck === 'function' ? undefined : payloadOrAck;
-      const res = rooms.rollDice(socket.id, meta);
+      const queued = modQueuedRolls.get(socket.id);
+      const res = rooms.rollDice(socket.id, meta, queued?.value);
       if (!res.ok) {
         ack?.({ ok: false, error: res.error });
         return;
+      }
+      if (queued && !queued.pin) {
+        const activeMode = res.room.game?.gameMode ?? res.room.gameMode;
+        if (isValidModRollValue(queued.value, activeMode)) {
+          modQueuedRolls.delete(socket.id);
+        }
       }
       emitPrivateGambleFeedback(res.room, res.privateFeedback);
       emitGameEvent(res.room, 'game:rolled', (pid, game) => ({
@@ -836,6 +905,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    modQueuedRolls.delete(socket.id);
     const info = rooms.leaveBySocket(socket.id, true);
     if (info) {
       if (info.room) {

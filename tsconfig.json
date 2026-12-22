@@ -17,6 +17,7 @@
     "noFallthroughCasesInSwitch": true,
     "paths": {
       "@shared/*": ["./shared/*"],
+      "@mod": ["./src/mod/index.ts"],
       "@/*": ["./src/*"]
     }
   },
